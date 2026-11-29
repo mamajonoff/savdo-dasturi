@@ -1,4 +1,7 @@
 import React, { useState } from 'react';
+import { StatCard, Segmented } from '../components/ui';
+import { fmt } from '../utils';
+import { HandCoins, Users as UsersIcon } from 'lucide-react';
 import { Truck, Plus, Search, Phone, MapPin, Edit2, Trash2, X } from 'lucide-react';
 
 export default function Taminotchilar({ suppliers, setSuppliers }) {
@@ -54,7 +57,10 @@ export default function Taminotchilar({ suppliers, setSuppliers }) {
     }
   };
 
-  const filteredSuppliers = suppliers.filter(s => 
+  const [debtFilter, setDebtFilter] = useState('all');
+  const totalDebt = suppliers.reduce((a, x) => a + Math.max(0, x.balance || 0), 0);
+  const debtCount = suppliers.filter(x => x.balance > 0).length;
+  const filteredSuppliers = suppliers.filter(x => debtFilter === 'all' || x.balance > 0).filter(s => 
     s.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
     (s.phone && s.phone.includes(searchQuery))
   );
@@ -80,6 +86,11 @@ export default function Taminotchilar({ suppliers, setSuppliers }) {
         </button>
       </div>
 
+      <div className="grid grid-cols-2 gap-3">
+        <StatCard label="Umumiy qarzimiz" value={fmt(totalDebt)} suffix="UZS" icon={HandCoins} tone="red" />
+        <StatCard label="Qarzimiz bor" value={fmt(debtCount)} suffix="ta" icon={UsersIcon} tone="amber" hint={`Jami ${suppliers.length} tadan`} />
+      </div>
+
       <div className="relative">
         <Search className="absolute left-3.5 top-3 w-4 h-4 text-slate-400" />
         <input 
@@ -90,6 +101,8 @@ export default function Taminotchilar({ suppliers, setSuppliers }) {
           className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-blue-500 shadow-sm transition"
         />
       </div>
+
+      <Segmented value={debtFilter} onChange={setDebtFilter} options={[{ id: 'all', label: 'Hammasi', count: suppliers.length }, { id: 'debt', label: 'Qarzdorlar', count: debtCount }]} />
 
       <div className="space-y-2.5">
         {filteredSuppliers.length === 0 ? (

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { todayStr, nextDocId } from '../utils';
 import { 
   CreditCard, Plus, Search, Calendar, 
   Trash2, Edit3, X, Check, ArrowDownLeft, ArrowUpRight, User, Truck, Zap 
@@ -112,8 +113,8 @@ export default function Tolov({ payments, setPayments, customers, setCustomers, 
       }));
     } else {
       const newPay = {
-        id: `T-${1000 + payments.length + 1}`,
-        date: new Date().toISOString().split('T')[0],
+        id: nextDocId('T', payments),
+        date: todayStr(),
         targetType,
         targetId: selectedTarget.id,
         targetName: selectedTarget.name,

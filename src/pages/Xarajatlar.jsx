@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { todayStr, nextDocId } from '../utils';
 import { 
   TrendingDown, Plus, Search, Calendar, 
   Trash2, Edit3, X, Check, PlusCircle 
@@ -68,8 +69,8 @@ export default function Xarajatlar({ expenses, setExpenses, expenseTypes, setExp
       ));
     } else {
       const newExp = {
-        id: `X-${1000 + expenses.length + 1}`,
-        date: new Date().toISOString().split('T')[0],
+        id: nextDocId('X', expenses),
+        date: todayStr(),
         basis: formData.basis,
         amount: Number(formData.amount),
         comment: formData.comment
