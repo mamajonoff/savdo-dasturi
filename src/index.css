@@ -1,1 +1,22 @@
 @import "tailwindcss";
+
+html { -webkit-tap-highlight-color: transparent; }
+body { background: #f8fafc; }
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+input[type="number"] { -moz-appearance: textfield; }
+
+@keyframes slide-up { from { transform: translateY(12px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+.animate-slide-up { animation: slide-up .2s ease-out; }
+
+@media print {
+  body { background: #fff; }
+  .print\:hidden { display: none !important; }
+  aside, header, footer { display: none !important; }
+  .lg\:pl-64 { padding-left: 0 !important; }
+  main { max-width: 100% !important; padding: 0 !important; }
+}

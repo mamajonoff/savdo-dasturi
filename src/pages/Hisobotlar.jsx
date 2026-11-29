@@ -1,359 +1,164 @@
-import React, { useState } from 'react';
-import { 
-  BarChart3, PackagePlus, ShoppingCart, CreditCard, 
-  TrendingDown, RotateCcw, Users, Truck, UserCheck, 
-  Boxes, Wallet, TrendingUp, ArrowLeft, Calendar, FileText, Filter, X, ArrowDownLeft, ArrowUpRight 
+import React, { useMemo, useState } from 'react';
+import {
+  BarChart3, PackagePlus, ShoppingCart, CreditCard,
+  TrendingDown, RotateCcw, Users, Truck, UserCheck,
+  Boxes, Wallet, TrendingUp, ArrowLeft, ChevronRight
 } from 'lucide-react';
+import { DateRangeBar, PageHeader } from '../components/ui';
+import { PrintHeader } from '../reports/common';
+import { SavdoReport, FoydaReport } from '../reports/SalesReports';
+import { KassaReport, TolovReport, XarajatReport } from '../reports/CashReports';
+import { KirimReport, QaytarishReport, OmborReport } from '../reports/StockReports';
+import { MijozReport, TaminotchiReport, XodimReport } from '../reports/PartyReports';
+import { buildCashTransactions, returnCost } from '../reports/data';
+import { fmtShort, inRange, sum, saleCost, monthStartStr, todayStr, niceDate } from '../utils';
 
-export default function Hisobotlar({ 
-  products, sales, payments, expenses, 
-  returnsList, customers, suppliers, employees, settings 
-}) {
-  const [selectedReport, setSelectedReport] = useState(null);
-  
-  // Kassa hisoboti uchun sana oralig'i (Standart: oy boshi va bugun)
-  const todayStr = new Date().toISOString().split('T')[0];
-  const firstDayOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0];
-  
-  const [startDate, setStartDate] = useState(firstDayOfMonth);
-  const [endDate, setEndDate] = useState(todayStr);
-  const [kassaFilterType, setKassaFilterType] = useState('all'); // 'all', 'savdo', 'mijoz', 'taminotchi', 'xarajat', 'qaytarish'
-  
-  const [selectedDocDetail, setSelectedDocDetail] = useState(null); // Hujjat ustiga bosganda batafsil ochish
+const GROUPS = [
+  {
+    title: 'Savdo va foyda',
+    cards: [
+      { id: 'savdo', title: 'Savdo hisoboti', desc: 'Sotuvlar, to\'lov turlari, eng ko\'p sotilgan tovarlar', icon: ShoppingCart, color: 'bg-emerald-50 text-emerald-600 border-emerald-200' },
+      { id: 'foyda', title: 'Foyda hisoboti', desc: 'Yalpi va sof foyda, tovarlar marjasi', icon: TrendingUp, color: 'bg-blue-50 text-blue-600 border-blue-200' },
+      { id: 'kassa', title: 'Kassa hisoboti', desc: 'Pul kirimi, chiqimi va kassa qoldig\'i', icon: Wallet, color: 'bg-indigo-50 text-indigo-600 border-indigo-200' },
+    ],
+  },
+  {
+    title: 'Pul harakati',
+    cards: [
+      { id: 'tolov', title: "To'lovlar hisoboti", desc: "Mijoz va ta'minotchi to'lovlari", icon: CreditCard, color: 'bg-amber-50 text-amber-600 border-amber-200' },
+      { id: 'xarajatlar', title: 'Xarajatlar hisoboti', desc: "Xarajatlar turlari va dinamikasi", icon: TrendingDown, color: 'bg-rose-50 text-rose-600 border-rose-200' },
+    ],
+  },
+  {
+    title: 'Tovar',
+    cards: [
+      { id: 'kirim', title: 'Kirim hisoboti', desc: 'Omborga kelgan tovarlar va qarzlar', icon: PackagePlus, color: 'bg-violet-50 text-violet-600 border-violet-200' },
+      { id: 'qaytarish', title: 'Tovar qaytarish hisoboti', desc: 'Qaytarilgan tovarlar va summalar', icon: RotateCcw, color: 'bg-orange-50 text-orange-600 border-orange-200' },
+      { id: 'ombor', title: "Do'kondagi jami tovarlar", desc: "Ombor qoldig'i, qiymati, tugayotganlar", icon: Boxes, color: 'bg-sky-50 text-sky-600 border-sky-200' },
+    ],
+  },
+  {
+    title: 'Hamkorlar',
+    cards: [
+      { id: 'mijozlar', title: 'Mijozlar hisoboti', desc: 'Qarzlar, xaridlar, hisob-kitob varaqasi', icon: Users, color: 'bg-cyan-50 text-cyan-600 border-cyan-200' },
+      { id: 'taminotchilar', title: "Ta'minotchilar hisoboti", desc: "Qarzimiz, kirim va to'lovlar", icon: Truck, color: 'bg-teal-50 text-teal-600 border-teal-200' },
+      { id: 'xodimlar', title: 'Xodimlar hisoboti', desc: "Oylik fond va xodimlar ro'yxati", icon: UserCheck, color: 'bg-fuchsia-50 text-fuchsia-600 border-fuchsia-200' },
+    ],
+  },
+];
 
-  const reportCards = [
-    { id: 'savdo', title: 'Savdo hisoboti', desc: 'Barcha sotuvlar va tushumlar', icon: ShoppingCart, color: 'bg-emerald-50 text-emerald-600 border-emerald-200' },
-    { id: 'foyda', title: 'Foyda hisoboti', desc: 'Sof foyda va savdo marjasi', icon: TrendingUp, color: 'bg-blue-50 text-blue-600 border-blue-200' },
-    { id: 'kassa', title: 'Kassa hisoboti', desc: 'Naqd va plastik pullar balansi', icon: Wallet, color: 'bg-indigo-50 text-indigo-600 border-indigo-200' },
-    { id: 'kirim', title: 'Kirim hisoboti', desc: 'Omborga kelgan tovarlar tarixi', icon: PackagePlus, color: 'bg-violet-50 text-violet-600 border-violet-200' },
-    { id: 'tolov', title: "To'lovlar hisoboti", desc: 'Mijoz va ta\'minotchi to\'lovlari', icon: CreditCard, color: 'bg-amber-50 text-amber-600 border-amber-200' },
-    { id: 'xarajatlar', title: 'Xarajatlar hisoboti', desc: 'Do\'kon xarajatlari va turlari', icon: TrendingDown, color: 'bg-rose-50 text-rose-600 border-rose-200' },
-    { id: 'qaytarish', title: 'Tovar qaytarish hisoboti', desc: 'Qaytarilgan tovarlar statistikasi', icon: RotateCcw, color: 'bg-orange-50 text-orange-600 border-orange-200' },
-    { id: 'mijozlar', title: 'Mijozlar hisoboti', desc: 'Mijozlar qarzlari va savdolari', icon: Users, color: 'bg-cyan-50 text-cyan-600 border-cyan-200' },
-    { id: 'taminotchilar', title: "Ta'minotchilar hisoboti", desc: "Ta'minotchilar bilan qoldiqlar", icon: Truck, color: 'bg-teal-50 text-teal-600 border-teal-200' },
-    { id: 'xodimlar', title: 'Xodimlar hisoboti', desc: 'Xodimlar maoshi va ro\'yxati', icon: UserCheck, color: 'bg-fuchsia-50 text-fuchsia-600 border-fuchsia-200' },
-    { id: 'ombor', title: "Do'kondagi jami tovarlar", desc: 'Ombor qoldig\'i va umumiy qiymati', icon: Boxes, color: 'bg-sky-50 text-sky-600 border-sky-200' },
-  ];
+const ALL_CARDS = GROUPS.flatMap((g) => g.cards);
+const NO_PERIOD = ['ombor'];
 
-  // KASSA HISOBOTI UCHUN BARCHA TRANZAKSIYALARNI YIG'ISH
-  // 1. Savdo tushumlari (Kirim)
-  const allTransactions = [
-    ...sales.map(s => ({
-      id: s.id,
-      date: s.date,
-      type: 'savdo',
-      typeName: 'Savdo to\'lovi',
-      action: 'in',
-      amount: (s.cashAmount || 0) + (s.cardAmount || 0),
-      originalData: s
-    })),
-    // 2. To'lovlar (Mijoz / Ta'minotchi)
-    ...payments.map(p => ({
-      id: p.id,
-      date: p.date,
-      type: p.targetType === 'customer' ? 'mijoz' : 'taminotchi',
-      typeName: p.targetType === 'customer' 
-        ? (p.action === 'in' ? 'Mijozdan pul olish' : 'Mijozga pul berish') 
-        : (p.action === 'out' ? 'Ta\'minotchiga to\'lov' : 'Ta\'minotchidan pul olish'),
-      action: p.action === 'in' ? 'in' : 'out',
-      amount: p.amount,
-      originalData: p
-    })),
-    // 3. Xarajatlar (Chiqim)
-    ...expenses.map(e => ({
-      id: e.id,
-      date: e.date,
-      type: 'xarajat',
-      typeName: `Xarajat: ${e.basis}`,
-      action: 'out',
-      amount: e.amount,
-      originalData: e
-    })),
-    // 4. Tovar qaytarish
-    ...returnsList.map(r => ({
-      id: r.id,
-      date: r.date,
-      type: 'qaytarish',
-      typeName: r.returnType === 'customer' ? 'Tovar qaytarish (Mijozga pul berish)' : 'Tovar qaytarish (Mijozdan pul olish)',
-      action: r.returnType === 'customer' ? 'out' : 'in',
-      amount: r.refundAmount || 0,
-      originalData: r
-    }))
-  ];
+export default function Hisobotlar(props) {
+  const { products, sales, payments, expenses, returnsList, invoices = [], customers, suppliers, employees, settings } = props;
+  const [selected, setSelected] = useState(null);
+  const [from, setFrom] = useState(monthStartStr());
+  const [to, setTo] = useState(todayStr());
+  const [period, setPeriod] = useState('month');
 
-  // Sana bo'yicha saralash
-  allTransactions.sort((a, b) => new Date(b.date) - new Date(a.date));
+  const ctx = { sales, payments, expenses, returnsList, invoices, customers, suppliers, employees, products, settings };
 
-  // Tanlangan sanadan oldingi kassa qoldig'ini hisoblash
-  const priorTransactions = allTransactions.filter(t => t.date < startDate);
-  const priorKassaBalance = priorTransactions.reduce((sum, t) => {
-    return sum + (t.action === 'in' ? t.amount : -t.amount);
-  }, 0);
+  // Bosh sahifadagi kartalarda ko'rinadigan jonli ko'rsatkichlar (shu oy uchun)
+  const live = useMemo(() => {
+    const f = monthStartStr();
+    const t = todayStr();
+    const ms = sales.filter((s) => inRange(s.date, f, t));
+    const rev = sum(ms, (s) => s.totalAmount);
+    const gross = rev - sum(ms, saleCost);
+    const rets = returnsList.filter((r) => r.returnType === 'customer' && inRange(r.date, f, t));
+    const net = gross - (sum(rets, (r) => r.totalAmount) - sum(rets, (r) => returnCost(r, products))) - sum(expenses.filter((e) => inRange(e.date, f, t)), (e) => e.amount);
+    const cash = sum(buildCashTransactions(ctx), (x) => (x.action === 'in' ? x.amount : -x.amount));
+    return {
+      savdo: `${fmtShort(rev)} · ${ms.length} ta`,
+      foyda: `${fmtShort(net)} sof`,
+      kassa: `${fmtShort(cash)} qoldiq`,
+      tolov: `${payments.filter((p) => inRange(p.date, f, t)).length} ta`,
+      xarajatlar: fmtShort(sum(expenses.filter((e) => inRange(e.date, f, t)), (e) => e.amount)),
+      kirim: `${invoices.filter((v) => inRange(v.date, f, t)).length} ta`,
+      qaytarish: `${returnsList.filter((r) => inRange(r.date, f, t)).length} ta`,
+      ombor: `${products.length} xil`,
+      mijozlar: `${fmtShort(sum(customers.filter((c) => c.balance > 0), (c) => c.balance))} qarz`,
+      taminotchilar: `${fmtShort(sum(suppliers.filter((c) => c.balance > 0), (c) => c.balance))} qarz`,
+      xodimlar: `${employees.length} ta`,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sales, payments, expenses, returnsList, invoices, customers, suppliers, employees, products]);
 
-  // Tanlangan sana oralig'idagi tranzaksiyalar
-  const rangeTransactions = allTransactions.filter(t => t.date >= startDate && t.date <= endDate);
-  
-  // Filtr bo'yicha saralash
-  const filteredKassaTransactions = rangeTransactions.filter(t => {
-    if (kassaFilterType === 'all') return true;
-    return t.type === kassaFilterType;
-  });
+  const card = ALL_CARDS.find((c) => c.id === selected);
 
-  const rangeKirimSum = filteredKassaTransactions.filter(t => t.action === 'in').reduce((s, t) => s + t.amount, 0);
-  const rangeChiqimSum = filteredKassaTransactions.filter(t => t.action === 'out').reduce((s, t) => s + t.amount, 0);
-  const rangeNetSum = rangeKirimSum - rangeChiqimSum;
-  const totalKassaSum = priorKassaBalance + rangeNetSum;
+  const renderReport = () => {
+    switch (selected) {
+      case 'savdo': return <SavdoReport sales={sales} from={from} to={to} />;
+      case 'foyda': return <FoydaReport sales={sales} returnsList={returnsList} expenses={expenses} products={products} employees={employees} from={from} to={to} />;
+      case 'kassa': return <KassaReport ctx={ctx} from={from} to={to} />;
+      case 'tolov': return <TolovReport payments={payments} from={from} to={to} />;
+      case 'xarajatlar': return <XarajatReport expenses={expenses} from={from} to={to} />;
+      case 'kirim': return <KirimReport invoices={invoices} from={from} to={to} />;
+      case 'qaytarish': return <QaytarishReport returnsList={returnsList} from={from} to={to} />;
+      case 'ombor': return <OmborReport products={products} settings={settings} />;
+      case 'mijozlar': return <MijozReport ctx={ctx} from={from} to={to} />;
+      case 'taminotchilar': return <TaminotchiReport ctx={ctx} from={from} to={to} />;
+      case 'xodimlar': return <XodimReport employees={employees} sales={sales} expenses={expenses} from={from} to={to} />;
+      default: return null;
+    }
+  };
 
   return (
     <div className="space-y-4 pb-12">
-      
-      {/* HEADER */}
-      <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          {selectedReport && (
-            <button 
-              onClick={() => setSelectedReport(null)}
-              className="p-2 hover:bg-slate-100 rounded-xl transition cursor-pointer"
-            >
-              <ArrowLeft className="w-5 h-5 text-slate-600" />
-            </button>
-          )}
-          <div>
-            <h2 className="text-base font-bold text-slate-800 flex items-center gap-2">
-              <BarChart3 className="w-5 h-5 text-blue-600" />
-              {selectedReport ? reportCards.find(r => r.id === selectedReport)?.title : "Umumiy Hisobotlar Markazi"}
-            </h2>
-          </div>
-        </div>
-      </div>
+      <PageHeader
+        icon={card ? card.icon : BarChart3}
+        title={card ? card.title : 'Hisobotlar markazi'}
+        subtitle={card ? card.desc : `${ALL_CARDS.length} ta hisobot — har biri faqat o'z ma'lumotini ko'rsatadi`}
+        back={card && (
+          <button onClick={() => setSelected(null)} className="p-2 hover:bg-slate-100 rounded-xl transition cursor-pointer print:hidden" aria-label="Orqaga">
+            <ArrowLeft className="w-5 h-5 text-slate-600" />
+          </button>
+        )}
+      />
 
-      {/* ASOSIY MENYU */}
-      {!selectedReport && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {reportCards.map((card) => {
-            const Icon = card.icon;
-            return (
-              <div
-                key={card.id}
-                onClick={() => setSelectedReport(card.id)}
-                className="bg-white border border-slate-200 hover:border-blue-300 p-4 rounded-2xl shadow-sm hover:shadow-md transition cursor-pointer flex items-start gap-3.5 group"
-              >
-                <div className={`p-3 rounded-2xl border ${card.color} shrink-0 group-hover:scale-105 transition`}>
-                  <Icon className="w-6 h-6" />
-                </div>
-                <div className="space-y-1 min-w-0 flex-1">
-                  <h3 className="font-bold text-slate-800 text-sm group-hover:text-blue-600 transition truncate">
-                    {card.title}
-                  </h3>
-                  <p className="text-xs text-slate-400 leading-relaxed">{card.desc}</p>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* 1. KASSA HISOBOTI MAXSUS DIZAYNI */}
-      {selectedReport === 'kassa' && (
-        <div className="space-y-4">
-          
-          {/* Sana tanlash va Filtrlar */}
-          <div className="bg-white border border-slate-200 p-3.5 rounded-2xl shadow-sm space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
-                <Calendar className="w-4 h-4 text-blue-600" />
-                <span>Davr:</span>
-                <input 
-                  type="date"
-                  value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  className="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
-                />
-                <span>—</span>
-                <input 
-                  type="date"
-                  value={endDate}
-                  onChange={(e) => setEndDate(e.target.value)}
-                  className="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
-                />
-              </div>
-
-              {/* Filtr tugmalari */}
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                <Filter className="w-4 h-4 text-slate-400 shrink-0" />
-                {[
-                  { id: 'all', label: 'Barchasi' },
-                  { id: 'savdo', label: 'Savdo' },
-                  { id: 'mijoz', label: 'Mijoz' },
-                  { id: 'taminotchi', label: "Ta'minotchi" },
-                  { id: 'xarajat', label: 'Xarajat' },
-                  { id: 'qaytarish', label: 'Qaytarish' }
-                ].map(f => (
-                  <button
-                    key={f.id}
-                    onClick={() => setKassaFilterType(f.id)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer shrink-0 ${
-                      kassaFilterType === f.id ? 'bg-blue-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* KIRIM VA CHIQIM (Bitta qatorda, Sof kassa olib tashlandi) */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
-              <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider block">Kassaga Kirim</span>
-              <h3 className="text-lg font-extrabold text-emerald-600 mt-1">+{rangeKirimSum.toLocaleString()} UZS</h3>
-            </div>
-            <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
-              <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider block">Kassadan Chiqim</span>
-              <h3 className="text-lg font-extrabold text-rose-600 mt-1">-{rangeChiqimSum.toLocaleString()} UZS</h3>
-            </div>
-          </div>
-
-          {/* Oldingi kassa qoldig'i */}
-          <div className="bg-blue-50 border border-blue-100 p-3.5 rounded-2xl flex items-center justify-between text-xs font-semibold text-blue-900">
-            <span>📅 {startDate} dan oldingi kassa qoldig'i:</span>
-            <span className="text-sm font-bold">{priorKassaBalance.toLocaleString()} UZS</span>
-          </div>
-
-          {/* Hujjatlar ro'yxati */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-2.5 shadow-sm">
-            <h3 className="font-bold text-slate-800 text-xs uppercase tracking-wider text-slate-400 mb-2">Kassadagi harakatlar tarixi ({filteredKassaTransactions.length} ta)</h3>
-            
-            {filteredKassaTransactions.length === 0 ? (
-              <div className="text-center py-8 text-slate-400 text-xs">Ushbu davrda kassa harakatlari topilmadi.</div>
-            ) : (
-              filteredKassaTransactions.map((t, idx) => (
-                <div 
-                  key={idx}
-                  onClick={() => setSelectedDocDetail(t)}
-                  className="bg-slate-50 border border-slate-100 hover:border-blue-300 p-3 rounded-xl flex items-center justify-between gap-3 transition cursor-pointer"
+      {!selected && GROUPS.map((group) => (
+        <div key={group.title} className="space-y-2">
+          <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-1">{group.title}</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {group.cards.map((c) => {
+              const Icon = c.icon;
+              return (
+                <button
+                  key={c.id}
+                  onClick={() => setSelected(c.id)}
+                  className="text-left bg-white border border-slate-200 hover:border-blue-300 p-4 rounded-2xl shadow-sm hover:shadow-md transition cursor-pointer flex items-center gap-3.5 group"
                 >
+                  <div className={`p-3 rounded-2xl border ${c.color} shrink-0 group-hover:scale-105 transition`}>
+                    <Icon className="w-6 h-6" />
+                  </div>
                   <div className="space-y-0.5 min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
-                        t.action === 'in' ? 'bg-emerald-50 text-emerald-600 border-emerald-200' : 'bg-rose-50 text-rose-600 border-rose-200'
-                      }`}>
-                        {t.id}
-                      </span>
-                      <span className="text-[11px] text-slate-400">{t.date}</span>
-                    </div>
-                    <h4 className="font-bold text-slate-800 text-xs truncate">{t.typeName}</h4>
+                    <h4 className="font-bold text-slate-800 text-sm group-hover:text-blue-600 transition">{c.title}</h4>
+                    <p className="text-[11px] text-slate-400 leading-snug">{c.desc}</p>
+                    <p className="text-[11px] font-bold text-slate-600 pt-0.5">{live[c.id]}{!NO_PERIOD.includes(c.id) && c.id !== 'kassa' && c.id !== 'mijozlar' && c.id !== 'taminotchilar' && c.id !== 'xodimlar' ? <span className="font-medium text-slate-400"> · shu oy</span> : null}</p>
                   </div>
-
-                  <div className="text-right shrink-0">
-                    <span className={`text-xs font-bold ${t.action === 'in' ? 'text-emerald-600' : 'text-rose-600'}`}>
-                      {t.action === 'in' ? '+' : '-'}{t.amount.toLocaleString()} UZS
-                    </span>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-
-          {/* Pastki yakuniy hisob-kitoblar */}
-          <div className="bg-slate-900 text-white p-4 rounded-2xl space-y-2 shadow-lg text-xs">
-            <div className="flex justify-between text-slate-300">
-              <span>Davr mobaynida yig'ilgan balans:</span>
-              <strong className="text-white">{rangeNetSum.toLocaleString()} UZS</strong>
-            </div>
-            <div className="flex justify-between text-slate-300">
-              <span>Oldingi kassa qoldig'i:</span>
-              <strong className="text-white">{priorKassaBalance.toLocaleString()} UZS</strong>
-            </div>
-            <div className="pt-2 border-t border-slate-700 flex justify-between items-center text-sm font-bold">
-              <span>Hozirgi Jami Kassa Balansi:</span>
-              <span className="text-emerald-400 text-base">{totalKassaSum.toLocaleString()} UZS</span>
-            </div>
-          </div>
-
-        </div>
-      )}
-
-      {/* 2. BOSHQA HISOBOTLAR (Savdo, Foyda, Ombor va h.k.) */}
-      {selectedReport === 'savdo' && (
-        <div className="space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="bg-white border border-slate-200 p-4 rounded-2xl">
-              <span className="text-xs text-slate-400 uppercase">Jami sotuvlar soni</span>
-              <h3 className="text-xl font-bold text-slate-800 mt-1">{sales.length} ta</h3>
-            </div>
-            <div className="bg-white border border-slate-200 p-4 rounded-2xl">
-              <span className="text-xs text-slate-400 uppercase">Jami savdo summasi</span>
-              <h3 className="text-xl font-bold text-emerald-600 mt-1">{sales.reduce((s, x) => s + x.totalAmount, 0).toLocaleString()} UZS</h3>
-            </div>
+                  <ChevronRight className="w-4 h-4 text-slate-300 shrink-0" />
+                </button>
+              );
+            })}
           </div>
         </div>
-      )}
+      ))}
 
-      {selectedReport === 'foyda' && (
-        <div className="space-y-3">
-          <div className="bg-white border border-slate-200 p-4 rounded-2xl">
-            <span className="text-xs text-slate-400 uppercase">Sof foyda (Jami)</span>
-            <h3 className="text-2xl font-bold text-emerald-600 mt-1">
-              {sales.reduce((sum, s) => sum + s.items.reduce((acc, i) => acc + ((i.price - (i.costPrice || 0)) * i.qty), 0) - (s.discount || 0), 0).toLocaleString()} UZS
-            </h3>
-          </div>
-        </div>
-      )}
-
-      {selectedReport === 'ombor' && (
-        <div className="space-y-3">
-          <div className="bg-white border border-slate-200 p-4 rounded-2xl">
-            <span className="text-xs text-slate-400 uppercase">Ombordagi tovarlar qiymati</span>
-            <h3 className="text-xl font-bold text-blue-600 mt-1">{products.reduce((s, p) => s + (p.stock * (p.salePrice || 0)), 0).toLocaleString()} UZS</h3>
-          </div>
-        </div>
-      )}
-
-      {/* HUJJAT TAFSILOTLARI MODAL OYNASI */}
-      {selectedDocDetail && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="font-bold text-slate-800 text-base flex items-center gap-2">
-                <FileText className="w-5 h-5 text-blue-600" />
-                Hujjat Tafsiloti ({selectedDocDetail.id})
-              </h3>
-              <button onClick={() => setSelectedDocDetail(null)} className="p-1 rounded-lg hover:bg-slate-100 text-slate-500 cursor-pointer">
-                <X className="w-5 h-5" />
-              </button>
+      {selected && (
+        <>
+          {!NO_PERIOD.includes(selected) && (
+            <DateRangeBar from={from} to={to} period={period} onPeriod={setPeriod} onChange={(f, t) => { setFrom(f); setTo(t); }} />
+          )}
+          <PrintHeader shopName={settings.shopName} title={card.title} from={NO_PERIOD.includes(selected) ? '' : from} to={NO_PERIOD.includes(selected) ? '' : to} />
+          {!NO_PERIOD.includes(selected) && (
+            <div className="text-[11px] text-slate-400 px-1 print:hidden">
+              Hisobot davri: <b className="text-slate-600">{from || to ? `${from ? niceDate(from) : 'boshidan'} — ${to ? niceDate(to) : 'bugungacha'}` : 'barcha vaqt'}</b>
             </div>
-
-            <div className="space-y-2 text-xs">
-              <div className="flex justify-between py-1 border-b border-slate-100">
-                <span className="text-slate-400">Sana:</span>
-                <strong className="text-slate-800">{selectedDocDetail.date}</strong>
-              </div>
-              <div className="flex justify-between py-1 border-b border-slate-100">
-                <span className="text-slate-400">Harakat turi:</span>
-                <strong className="text-slate-800">{selectedDocDetail.typeName}</strong>
-              </div>
-              <div className="flex justify-between py-1 border-b border-slate-100">
-                <span className="text-slate-400">Summa:</span>
-                <strong className={`text-sm font-bold ${selectedDocDetail.action === 'in' ? 'text-emerald-600' : 'text-rose-600'}`}>
-                  {selectedDocDetail.action === 'in' ? '+' : '-'}{selectedDocDetail.amount.toLocaleString()} UZS
-                </strong>
-              </div>
-            </div>
-
-            <div className="pt-2 flex justify-end">
-              <button
-                onClick={() => setSelectedDocDetail(null)}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold cursor-pointer"
-              >
-                Yopish
-              </button>
-            </div>
-          </div>
-        </div>
+          )}
+          {renderReport()}
+        </>
       )}
-
     </div>
   );
 }

@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
-import { Settings, Shield, Store, Check } from 'lucide-react';
+import { Settings, Shield, Store, Check, Download, Upload, PackageX, Database } from 'lucide-react';
+import { todayStr } from '../utils';
 
 export default function Sozlamalar({ settings, setSettings }) {
   const [shopName, setShopName] = useState(settings.shopName || "Mening Do'konim");
   const [showCostPrice, setShowCostPrice] = useState(settings.showCostPrice ?? true);
   const [defaultPriceType, setDefaultPriceType] = useState(settings.defaultPriceType || 'chakana');
   const [password, setPassword] = useState(settings.password || '');
+  const [lowStockLimit, setLowStockLimit] = useState(settings.lowStockLimit ?? 10);
   const [savedMsg, setSavedMsg] = useState(false);
 
   const handleSave = (e) => {
@@ -15,7 +17,8 @@ export default function Sozlamalar({ settings, setSettings }) {
       shopName,
       showCostPrice,
       defaultPriceType,
-      password
+      password,
+      lowStockLimit: Math.max(0, Number(lowStockLimit) || 0)
     };
     setSettings(newSettings);
     localStorage.setItem('app_settings', JSON.stringify(newSettings));
@@ -85,6 +88,22 @@ export default function Sozlamalar({ settings, setSettings }) {
           </button>
         </div>
 
+        {/* Kam qolgan tovar chegarasi */}
+        <div className="space-y-1.5 bg-slate-50/70 p-3.5 rounded-xl border border-slate-200/80">
+          <label className="text-[11px] font-bold text-slate-500 tracking-wider flex items-center gap-1.5 uppercase">
+            <PackageX className="w-4 h-4 text-blue-600" />
+            Tovar "kam qoldi" deb hisoblanadigan miqdor
+          </label>
+          <input
+            type="number"
+            min="0"
+            value={lowStockLimit}
+            onChange={(e) => setLowStockLimit(e.target.value)}
+            className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-blue-500 font-bold text-slate-800"
+          />
+          <span className="text-[10px] text-slate-400 block">Shu miqdor yoki undan kam qolgan tovarlar Bosh sahifa, Ombor va hisobotlarda ogohlantiriladi.</span>
+        </div>
+
         {/* Asosiy narx turi (Chakana / Optom) */}
         <div className="space-y-2">
           <label className="text-[11px] font-bold text-slate-500 tracking-wider uppercase block">
@@ -141,6 +160,70 @@ export default function Sozlamalar({ settings, setSettings }) {
 
       </form>
 
+      <BackupCard />
+    </div>
+  );
+}
+
+const BACKUP_KEYS = ['app_settings', 'app_employees', 'app_products', 'app_customers', 'app_suppliers', 'app_expense_types', 'app_expenses', 'app_payments', 'app_returns', 'app_sales', 'app_invoices'];
+
+function BackupCard() {
+  const [msg, setMsg] = useState('');
+
+  const exportData = () => {
+    const data = {};
+    BACKUP_KEYS.forEach((k) => {
+      const v = localStorage.getItem(k);
+      if (v !== null) data[k] = JSON.parse(v);
+    });
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `savdo_zaxira_${todayStr()}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    setMsg('Zaxira nusxa yuklab olindi');
+  };
+
+  const importData = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      try {
+        const data = JSON.parse(evt.target.result);
+        const keys = Object.keys(data).filter((k) => BACKUP_KEYS.includes(k));
+        if (keys.length === 0) throw new Error('bad');
+        if (!window.confirm("Joriy ma'lumotlar zaxiradagi ma'lumotlar bilan almashtiriladi. Davom etasizmi?")) return;
+        keys.forEach((k) => localStorage.setItem(k, JSON.stringify(data[k])));
+        window.location.reload();
+      } catch {
+        setMsg("Fayl noto'g'ri formatda!");
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
+      <h3 className="text-[11px] font-bold text-slate-500 tracking-wider flex items-center gap-1.5 uppercase">
+        <Database className="w-4 h-4 text-blue-600" />
+        Ma'lumotlar zaxirasi
+      </h3>
+      <p className="text-xs text-slate-500 leading-relaxed">
+        Barcha ma'lumotlar shu brauzerda saqlanadi. Brauzer tozalansa yoki boshqa qurilmaga o'tsangiz yo'qolishi mumkin — vaqti-vaqti bilan zaxira nusxa oling.
+      </p>
+      <div className="grid grid-cols-2 gap-3">
+        <button onClick={exportData} className="py-2.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer">
+          <Download className="w-4 h-4" />Yuklab olish
+        </button>
+        <label className="py-2.5 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer">
+          <Upload className="w-4 h-4" />Tiklash
+          <input type="file" accept="application/json,.json" onChange={importData} className="hidden" />
+        </label>
+      </div>
+      {msg && <p className="text-xs font-semibold text-slate-600">{msg}</p>}
     </div>
   );
 }

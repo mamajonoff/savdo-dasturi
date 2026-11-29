@@ -1,7 +1,11 @@
 import React, { useState } from 'react';
-import { Boxes, Plus, Search, Barcode, Edit2, Trash2, X } from 'lucide-react';
+import { Boxes, Plus, Search, Barcode, Edit2, Trash2, X, Coins, TrendingUp, AlertTriangle, PackageX } from 'lucide-react';
+import { StatCard, Segmented, Badge } from '../components/ui';
+import { fmt } from '../utils';
 
-export default function Ombor({ products, setProducts }) {
+export default function Ombor({ products, setProducts, settings }) {
+  const limit = Number(settings?.lowStockLimit) || 10;
+  const [stockFilter, setStockFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isProdModalOpen, setIsProdModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
@@ -55,10 +59,17 @@ export default function Ombor({ products, setProducts }) {
     }
   };
 
-  const filteredProducts = products.filter(p => 
-    p.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-    (p.barcode && p.barcode.includes(searchQuery))
-  );
+  const emptyCount = products.filter(p => p.stock <= 0).length;
+  const lowCount = products.filter(p => p.stock > 0 && p.stock <= limit).length;
+  const costValue = products.reduce((a, p) => a + p.stock * (p.costPrice || 0), 0);
+  const saleValue = products.reduce((a, p) => a + p.stock * (p.salePrice || 0), 0);
+
+  const filteredProducts = products.filter(p => {
+    if (stockFilter === 'low' && !(p.stock > 0 && p.stock <= limit)) return false;
+    if (stockFilter === 'empty' && p.stock > 0) return false;
+    return p.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
+      (p.barcode && p.barcode.includes(searchQuery));
+  });
 
   return (
     <div className="space-y-4">
@@ -82,6 +93,13 @@ export default function Ombor({ products, setProducts }) {
         </button>
       </div>
 
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <StatCard label="Tannarx qiymati" value={fmt(costValue)} suffix="UZS" icon={Coins} tone="slate" hint="Ombordagi tovar" />
+        <StatCard label="Sotuv qiymati" value={fmt(saleValue)} suffix="UZS" icon={TrendingUp} tone="green" hint={`Foyda: ${fmt(saleValue - costValue)}`} />
+        <StatCard label="Kam qolgan" value={fmt(lowCount)} suffix="ta" icon={AlertTriangle} tone="amber" hint={`${limit} donadan kam`} />
+        <StatCard label="Tugagan" value={fmt(emptyCount)} suffix="ta" icon={PackageX} tone="red" />
+      </div>
+
       <div className="relative">
         <Search className="absolute left-3.5 top-3 w-4 h-4 text-slate-400" />
         <input 
@@ -92,6 +110,8 @@ export default function Ombor({ products, setProducts }) {
           className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-blue-500 shadow-sm transition"
         />
       </div>
+
+      <Segmented value={stockFilter} onChange={setStockFilter} options={[{ id: 'all', label: 'Hammasi', count: products.length }, { id: 'low', label: 'Kam qolgan', count: lowCount }, { id: 'empty', label: 'Tugagan', count: emptyCount }]} />
 
       <div className="space-y-2.5">
         {filteredProducts.length === 0 ? (
@@ -104,9 +124,9 @@ export default function Ombor({ products, setProducts }) {
               <div className="flex-1 min-w-0">
                 <h3 className="font-bold text-slate-800 text-base truncate">{prod.name}</h3>
                 <div className="flex items-center gap-2 mt-0.5">
-                  <span className="text-xs text-slate-500 font-medium">
-                    Qoldiq: <strong className="text-slate-800">{prod.stock} dona</strong>
-                  </span>
+                  <Badge tone={prod.stock <= 0 ? 'red' : prod.stock <= limit ? 'amber' : 'green'}>
+                    {prod.stock <= 0 ? 'Tugagan' : `${prod.stock} dona`}
+                  </Badge>
                   {prod.barcode && (
                     <span className="text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded-md flex items-center gap-1">
                       <Barcode className="w-3 h-3" />
@@ -116,11 +136,14 @@ export default function Ombor({ products, setProducts }) {
                 </div>
               </div>
 
-              <div className="text-right">
-                <span className="text-xs text-slate-400 block uppercase">Kirim narxi</span>
-                <span className="text-xs font-bold text-slate-700">
-                  {prod.costPrice ? `${Number(prod.costPrice).toLocaleString()} UZS` : "Belgilanmagan"}
-                </span>
+              <div className="text-right space-y-0.5">
+                <div>
+                  <span className="text-[10px] text-slate-400 uppercase mr-1">Sotuv</span>
+                  <span className="text-sm font-extrabold text-blue-600">{fmt(prod.salePrice)}</span>
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  Kirim: {prod.costPrice ? fmt(prod.costPrice) : "belgilanmagan"} · Qiymati: {fmt(prod.stock * (prod.costPrice || 0))}
+                </div>
               </div>
 
               <div className="flex items-center gap-1 bg-slate-50 p-1 rounded-xl border border-slate-100">

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { todayStr, nextDocId } from '../utils';
 import { 
   RotateCcw, Plus, Search, Calendar, 
   Trash2, Edit3, X, Check, User, Truck, ChevronRight, ArrowLeft 
@@ -88,8 +89,8 @@ export default function TovarQaytarish({ returnsList, setReturnsList, customers,
     const finalRefund = Number(refundAmount) || (selectedTarget ? 0 : totalReturnSum); // Bir martalik bo'lsa to'liq qaytarish majburiy
 
     const newReturn = {
-      id: `Q-${1000 + returnsList.length + 1}`,
-      date: new Date().toISOString().split('T')[0],
+      id: nextDocId('Q', returnsList),
+      date: todayStr(),
       returnType,
       targetId: selectedTarget ? selectedTarget.id : null,
       targetName: targetNameFinal,
@@ -146,7 +147,7 @@ export default function TovarQaytarish({ returnsList, setReturnsList, customers,
   const filteredTargets = targetList.filter(t => t.name.toLowerCase().includes(searchTargetQuery.toLowerCase()));
 
   // Shu oy davomida qaytarilgan tovarlar jami soni va summasi
-  const currentMonth = new Date().toISOString().slice(0, 7); // "2026-11"
+  const currentMonth = todayStr().slice(0, 7); // "2026-11"
   const monthReturns = returnsList.filter(r => r.date.startsWith(currentMonth));
   const totalMonthQty = monthReturns.reduce((sum, r) => sum + r.items.reduce((s, i) => s + Number(i.qty), 0), 0);
   const totalMonthSum = monthReturns.reduce((sum, r) => sum + r.totalAmount, 0);

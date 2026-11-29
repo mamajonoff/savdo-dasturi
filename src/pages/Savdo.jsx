@@ -1,782 +1,772 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  ShoppingCart, Plus, Search, Calendar, 
-  Trash2, Edit3, X, Check, ArrowLeft, PlusCircle, ShoppingBag, Zap 
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  ShoppingCart, Plus, Search, Trash2, Edit3, X, Check, ArrowLeft, PlusCircle, ShoppingBag,
+  Zap, Banknote, CreditCard, HandCoins, Printer, Minus, User, UserPlus, Receipt, TrendingUp,
+  Package, AlertCircle, ScanLine, ChevronRight, Percent
 } from 'lucide-react';
+import { PageHeader, PrimaryButton, StatCard, Badge, Modal, EmptyState, PERIODS } from '../components/ui';
+import { usePasswordGate } from '../components/PasswordGate';
+import { fmt, money, niceDate, todayStr, nextDocId, inRange, sum, saleQty, saleProfit, groupBy } from '../utils';
+
+/* ---------- Chek chop etish ---------- */
+function printReceipt(sale, shopName) {
+  const w = window.open('', '_blank', 'width=380,height=640');
+  if (!w) {
+    alert("Brauzer oynani blokladi. Popup'larga ruxsat bering.");
+    return;
+  }
+  const rows = (sale.items || [])
+    .map((i) => `<tr><td>${i.name}<br><small>${i.qty} × ${fmt(i.price)}</small></td><td style="text-align:right">${fmt(i.qty * i.price)}</td></tr>`)
+    .join('');
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Chek ${sale.id}</title>
+  <style>body{font-family:monospace;font-size:12px;padding:12px;max-width:320px;margin:auto}h2{text-align:center;margin:0 0 4px}
+  table{width:100%;border-collapse:collapse}td{padding:4px 0;border-bottom:1px dashed #bbb;vertical-align:top}small{color:#555}
+  .r{display:flex;justify-content:space-between;margin:3px 0}.b{font-weight:bold;font-size:14px;border-top:2px solid #000;padding-top:6px;margin-top:6px}
+  .c{text-align:center;color:#555;margin-top:10px}</style></head><body>
+  <h2>${shopName || "Do'kon"}</h2><div class="c">Chek № ${sale.id}<br>${niceDate(sale.date)}</div><br>
+  <table>${rows}</table><br>
+  <div class="r"><span>Tovarlar</span><span>${fmt(sale.subTotal ?? sale.totalAmount)}</span></div>
+  ${sale.discount > 0 ? `<div class="r"><span>Chegirma</span><span>-${fmt(sale.discount)}</span></div>` : ''}
+  <div class="r b"><span>JAMI</span><span>${fmt(sale.totalAmount)} UZS</span></div>
+  <div class="r"><span>Naqd</span><span>${fmt(sale.cashAmount)}</span></div>
+  <div class="r"><span>Plastik</span><span>${fmt(sale.cardAmount)}</span></div>
+  ${sale.debt > 0 ? `<div class="r"><span>Qarz (${sale.customerName || ''})</span><span>${fmt(sale.debt)}</span></div>` : ''}
+  <div class="c">Xaridingiz uchun rahmat!</div>
+  <script>window.onload=function(){window.print()}</script></body></html>`);
+  w.document.close();
+}
+
+const PERIOD_CHIPS = PERIODS.filter((p) => ['all', 'today', 'yesterday', 'week', 'month'].includes(p.id));
 
 export default function Savdo({ sales, setSales, products, setProducts, customers, setCustomers, settings }) {
+  const { gate, modal: gateModal } = usePasswordGate(settings);
+
+  /* ----- ro'yxat filtrlari ----- */
   const [searchQuery, setSearchQuery] = useState('');
   const [searchType, setSearchType] = useState('product');
+  const [period, setPeriod] = useState('all');
   const [filterDate, setFilterDate] = useState('');
+  const [viewSale, setViewSale] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(null);
 
+  /* ----- yangi sotuv oynasi ----- */
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingSale, setEditingSale] = useState(null);
-  const [step, setStep] = useState('catalog');
-
+  const [mobileView, setMobileView] = useState('catalog'); // 'catalog' | 'cart'
   const [productSearch, setProductSearch] = useState('');
   const [cart, setCart] = useState([]);
-
-  const [targetCustomer, setTargetCustomer] = useState(null);
+  const [customerId, setCustomerId] = useState(null);
+  const [customerFallback, setCustomerFallback] = useState(null); // o'chirib yuborilgan mijoz uchun
   const [customerSearchQuery, setCustomerSearchQuery] = useState('');
   const [isCustDropdownOpen, setIsCustDropdownOpen] = useState(false);
-  
   const [showNewCustForm, setShowNewCustForm] = useState(false);
   const [newCustName, setNewCustName] = useState('');
   const [newCustPhone, setNewCustPhone] = useState('');
-
   const [discount, setDiscount] = useState('');
   const [cashAmount, setCashAmount] = useState('');
   const [cardAmount, setCardAmount] = useState('');
+  const [toast, setToast] = useState(null);
+  const toastTimer = useRef(null);
+  const searchRef = useRef(null);
+
+  const showToast = (msg, tone = 'error') => {
+    setToast({ msg, tone });
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 2600);
+  };
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
 
   useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (!e.target.closest('.customer-dropdown-container')) {
-        setIsCustDropdownOpen(false);
-      }
+    const handler = (e) => {
+      if (!e.target.closest('.customer-dropdown-container')) setIsCustDropdownOpen(false);
     };
-    document.addEventListener('click', handleClickOutside);
-    return () => document.removeEventListener('click', handleClickOutside);
+    document.addEventListener('click', handler);
+    return () => document.removeEventListener('click', handler);
   }, []);
 
-  const verifyPasswordAction = (actionCallback) => {
-    const storedPass = settings?.password;
-    if (storedPass && storedPass.trim() !== '') {
-      const enteredPass = prompt("Amalni bajarish uchun parolni kiriting:");
-      if (enteredPass !== storedPass) {
-        alert("Parol noto'g'ri!");
-        return;
-      }
-    }
-    actionCallback();
+  /* ----- yordamchilar ----- */
+  // Tahrirlashda eski savdodagi tovarlar omborga qaytgan hisoblanadi
+  const oldQty = (productId) => (editingSale?.items || []).filter((i) => i.productId === productId).reduce((a, i) => a + i.qty, 0);
+  const available = (prod) => prod.stock + oldQty(prod.id);
+
+  const targetCustomer = customerId != null ? (customers.find((c) => c.id === customerId) || customerFallback) : null;
+
+  const resetForm = () => {
+    setCart([]);
+    setCustomerId(null);
+    setCustomerFallback(null);
+    setCustomerSearchQuery('');
+    setShowNewCustForm(false);
+    setDiscount('');
+    setCashAmount('');
+    setCardAmount('');
+    setProductSearch('');
+    setMobileView('catalog');
   };
 
   const handleOpenModal = (sale = null) => {
-    if (sale) {
-      verifyPasswordAction(() => {
+    const open = () => {
+      resetForm();
+      if (sale) {
         setEditingSale(sale);
-        setCart(sale.items || []);
-        setTargetCustomer(sale.customerId ? { id: sale.customerId, name: sale.customerName, balance: 0 } : null);
+        setCart((sale.items || []).map((i) => ({ ...i })));
+        setCustomerId(sale.customerId ?? null);
+        setCustomerFallback(sale.customerId ? { id: sale.customerId, name: sale.customerName, balance: 0 } : null);
         setDiscount(sale.discount || '');
         setCashAmount(sale.cashAmount || '');
         setCardAmount(sale.cardAmount || '');
-        setProductSearch('');
-        setStep('catalog');
-        setIsModalOpen(true);
-      });
-    } else {
-      setEditingSale(null);
-      setCart([]);
-      setTargetCustomer(null);
-      setDiscount('');
-      setCashAmount('');
-      setCardAmount('');
-      setProductSearch('');
-      setStep('catalog');
-      setIsModalOpen(true);
-    }
-  };
-
-  const handleUpdateCartQty = (prod, delta) => {
-    const existing = cart.find(item => item.productId === prod.id);
-    if (existing) {
-      const newQty = existing.qty + delta;
-      if (newQty <= 0) {
-        setCart(cart.filter(item => item.productId !== prod.id));
       } else {
-        if (newQty > prod.stock) {
-          alert(`Omborda faqat ${prod.stock} dona mavjud!`);
-          return;
-        }
-        setCart(cart.map(item => item.productId === prod.id ? { ...item, qty: newQty } : item));
+        setEditingSale(null);
       }
-    } else {
-      if (delta > 0) {
-        if (prod.stock <= 0) {
-          alert("Tovar omborda qolmagan!");
-          return;
-        }
-        setCart([...cart, {
-          productId: prod.id,
-          name: prod.name,
-          qty: 1,
-          price: prod.salePrice || 0,
-          costPrice: prod.costPrice || 0,
-          maxStock: prod.stock
-        }]);
-      }
+      setViewSale(null);
+      setIsModalOpen(true);
+    };
+    if (sale) gate(open);
+    else open();
+  };
+
+  const closeModal = () => {
+    if (cart.length > 0 && !editingSale && !window.confirm("Savatdagi tovarlar saqlanmaydi. Chiqasizmi?")) return;
+    setIsModalOpen(false);
+  };
+
+  const setQty = (prod, q) => {
+    const max = available(prod);
+    let qty = Math.floor(Number(q) || 0);
+    if (qty > max) {
+      showToast(`Omborda faqat ${max} dona mavjud`);
+      qty = max;
     }
+    setCart((prev) => {
+      const exists = prev.find((i) => i.productId === prod.id);
+      if (qty <= 0) return prev.filter((i) => i.productId !== prod.id);
+      if (exists) return prev.map((i) => (i.productId === prod.id ? { ...i, qty } : i));
+      return [...prev, { productId: prod.id, name: prod.name, qty, price: prod.salePrice || 0, costPrice: prod.costPrice || 0 }];
+    });
   };
 
-  const handleSetExactQty = (prod, exactQty) => {
-    const q = Number(exactQty);
-    if (q < 0) return;
-    if (q > prod.stock) {
-      alert(`Omborda faqat ${prod.stock} dona mavjud!`);
-      return;
-    }
-    const existing = cart.find(item => item.productId === prod.id);
-    if (q === 0) {
-      setCart(cart.filter(item => item.productId !== prod.id));
-    } else if (existing) {
-      setCart(cart.map(item => item.productId === prod.id ? { ...item, qty: q } : item));
-    } else {
-      setCart([...cart, {
-        productId: prod.id,
-        name: prod.name,
-        qty: q,
-        price: prod.salePrice || 0,
-        costPrice: prod.costPrice || 0,
-        maxStock: prod.stock
-      }]);
-    }
+  const addOne = (prod) => {
+    const cur = cart.find((i) => i.productId === prod.id)?.qty || 0;
+    if (available(prod) <= 0) return showToast("Tovar omborda qolmagan");
+    setQty(prod, cur + 1);
   };
 
-  const handleUpdateCartPrice = (productId, newPrice) => {
-    setCart(cart.map(item => item.productId === productId ? { ...item, price: Number(newPrice) || 0 } : item));
-  };
+  const setPrice = (productId, v) =>
+    setCart((prev) => prev.map((i) => (i.productId === productId ? { ...i, price: Number(v) || 0 } : i)));
+  const removeItem = (productId) => setCart((prev) => prev.filter((i) => i.productId !== productId));
 
-  const handleRemoveCartItem = (productId) => {
-    setCart(cart.filter(item => item.productId !== productId));
-  };
-
-  const subTotal = cart.reduce((sum, item) => sum + (item.qty * item.price), 0);
-  const discountNum = Number(discount) || 0;
+  const subTotal = cart.reduce((s, i) => s + i.qty * i.price, 0);
+  const discountNum = Math.min(Math.max(Number(discount) || 0, 0), subTotal);
   const finalTotal = Math.max(0, subTotal - discountNum);
-  const totalItemsCount = cart.reduce((sum, item) => sum + item.qty, 0);
+  const totalItemsCount = cart.reduce((s, i) => s + i.qty, 0);
+  const cashNum = Number(cashAmount) || 0;
+  const cardNum = Number(cardAmount) || 0;
+  const paidSum = cashNum + cardNum;
+  const debtAmount = Math.max(0, finalTotal - paidSum);
+  const changeAmount = Math.max(0, paidSum - finalTotal);
+  const cartProfit = cart.reduce((s, i) => s + i.qty * (i.price - (i.costPrice || 0)), 0) - discountNum;
 
-  const handleFillCashTotal = () => {
-    setCashAmount(finalTotal);
-    setCardAmount('');
-  };
-
-  const handleFillCardTotal = () => {
-    setCardAmount(finalTotal);
-    setCashAmount('');
+  const handleBarcodeEnter = (e) => {
+    if (e.key !== 'Enter') return;
+    const q = productSearch.trim();
+    if (!q) return;
+    const exact = products.find((p) => p.barcode && p.barcode === q);
+    const matches = exact ? [exact] : products.filter((p) => p.name.toLowerCase().includes(q.toLowerCase()));
+    if (matches.length === 1) {
+      addOne(matches[0]);
+      setProductSearch('');
+    }
   };
 
   const handleCreateCustomer = (e) => {
     e.preventDefault();
     if (!newCustName.trim()) return;
-    const newCust = {
-      id: Date.now(),
-      name: newCustName,
-      phone: newCustPhone,
-      balance: 0,
-      hasOperations: true
-    };
+    const newCust = { id: Date.now(), name: newCustName.trim(), phone: newCustPhone, address: '', balance: 0, hasOperations: false };
     setCustomers([...customers, newCust]);
-    setTargetCustomer(newCust);
+    setCustomerId(newCust.id);
     setNewCustName('');
     setNewCustPhone('');
     setShowNewCustForm(false);
   };
 
+  /* ----- saqlash ----- */
   const handleSaveSale = () => {
-    if (cart.length === 0) {
-      alert("Savat bo'sh!");
-      return;
-    }
+    if (cart.length === 0) return showToast("Savat bo'sh!");
+    if (!targetCustomer && debtAmount > 0) return showToast("Bir martalik mijoz uchun to'liq summa kiritilishi shart!");
 
-    const paidSum = (Number(cashAmount) || 0) + (Number(cardAmount) || 0);
-
-    if (!targetCustomer && paidSum < finalTotal) {
-      alert("Bir martalik mijoz uchun to'liq summa kiritilishi shart!");
-      return;
-    }
-
-    const debtAmount = Math.max(0, finalTotal - paidSum);
+    // Ortiqcha berilgan pul qaytim sifatida qaytariladi — kassaga faqat haqiqiy summa tushadi
+    let cashFinal = cashNum;
+    let cardFinal = cardNum;
+    let over = changeAmount;
+    const fromCash = Math.min(cashFinal, over);
+    cashFinal -= fromCash;
+    over -= fromCash;
+    cardFinal = Math.max(0, cardFinal - over);
 
     const newSale = {
-      id: editingSale ? editingSale.id : `S-${1000 + sales.length + 1}`,
-      date: editingSale ? editingSale.date : new Date().toISOString().split('T')[0],
+      id: editingSale ? editingSale.id : nextDocId('S', sales),
+      date: editingSale ? editingSale.date : todayStr(),
       customerId: targetCustomer ? targetCustomer.id : null,
       customerName: targetCustomer ? targetCustomer.name : null,
-      items: cart,
+      items: cart.map((i) => ({ productId: i.productId, name: i.name, qty: i.qty, price: i.price, costPrice: i.costPrice || 0 })),
       subTotal,
       discount: discountNum,
       totalAmount: finalTotal,
-      cashAmount: Number(cashAmount) || 0,
-      cardAmount: Number(cardAmount) || 0,
-      debt: debtAmount
+      cashAmount: cashFinal,
+      cardAmount: cardFinal,
+      debt: debtAmount,
     };
 
-    // Agar tahrirlanayotgan bo'lsa, oldingi savdoni omborga qaytarib, keyin yangisini ayiramiz
-    let updatedProducts = [...products];
-    if (editingSale) {
-      editingSale.items.forEach(oldItem => {
-        const prod = updatedProducts.find(p => p.id === oldItem.productId);
-        if (prod) prod.stock += oldItem.qty;
-      });
+    // Ombor: eskisini qaytarib, yangisini ayiramiz
+    const delta = new Map();
+    (editingSale?.items || []).forEach((i) => delta.set(i.productId, (delta.get(i.productId) || 0) + i.qty));
+    cart.forEach((i) => delta.set(i.productId, (delta.get(i.productId) || 0) - i.qty));
+    setProducts(products.map((p) => (delta.has(p.id) ? { ...p, stock: Math.max(0, p.stock + delta.get(p.id)), hasOperations: true } : p)));
+
+    // Mijoz qarzi: eski savdo qarzini ayirib, yangisini qo'shamiz
+    const balanceDelta = new Map();
+    if (editingSale?.customerId && editingSale.debt > 0) {
+      balanceDelta.set(editingSale.customerId, (balanceDelta.get(editingSale.customerId) || 0) - editingSale.debt);
+    }
+    if (newSale.customerId) {
+      balanceDelta.set(newSale.customerId, (balanceDelta.get(newSale.customerId) || 0) + debtAmount);
+    }
+    if (balanceDelta.size > 0) {
+      setCustomers(customers.map((c) => (balanceDelta.has(c.id) ? { ...c, balance: (c.balance || 0) + balanceDelta.get(c.id), hasOperations: true } : c)));
     }
 
-    updatedProducts = updatedProducts.map(prod => {
-      const cartItem = cart.find(i => i.productId === prod.id);
-      if (cartItem) {
-        return { ...prod, stock: Math.max(0, prod.stock - cartItem.qty), hasOperations: true };
-      }
-      return prod;
-    });
-    setProducts(updatedProducts);
-
-    if (targetCustomer && debtAmount > 0) {
-      setCustomers(customers.map(c => {
-        if (c.id === targetCustomer.id) {
-          return { ...c, balance: (c.balance || 0) + debtAmount, hasOperations: true };
-        }
-        return c;
-      }));
-    }
-
-    if (editingSale) {
-      setSales(sales.map(s => s.id === editingSale.id ? newSale : s));
-    } else {
-      setSales([newSale, ...sales]);
-    }
-
+    setSales(editingSale ? sales.map((s) => (s.id === editingSale.id ? newSale : s)) : [newSale, ...sales]);
     setIsModalOpen(false);
+    setViewSale(newSale);
   };
 
-  // Savdoni o'chirish va tovarlarni omborga qaytarish
+  /* ----- o'chirish ----- */
   const handleDeleteSale = (sale) => {
-    verifyPasswordAction(() => {
-      if (confirm("Ushbu savdo hujjatini o'chirishni tasdiqlaysizmi? Tovarlar omborga qaytariladi.")) {
-        
-        // 1. Tovarlarni omborga qaytarib qo'shish
-        setProducts(products.map(prod => {
-          const matchItem = sale.items.find(i => i.productId === prod.id);
-          if (matchItem) {
-            return { ...prod, stock: prod.stock + matchItem.qty };
-          }
-          return prod;
-        }));
-
-        // 2. Agar mijozga qarzga yozilgan bo'lsa, mijoz balansidan (qarzidan) ayirib tashlash
-        if (sale.customerId && sale.debt > 0) {
-          setCustomers(customers.map(c => {
-            if (c.id === sale.customerId) {
-              return { ...c, balance: Math.max(0, (c.balance || 0) - sale.debt) };
-            }
-            return c;
-          }));
-        }
-
-        // 3. Savdolar ro'yxatidan o'chirish
-        setSales(sales.filter(s => s.id !== sale.id));
-      }
-    });
+    const back = new Map();
+    (sale.items || []).forEach((i) => back.set(i.productId, (back.get(i.productId) || 0) + i.qty));
+    setProducts(products.map((p) => (back.has(p.id) ? { ...p, stock: p.stock + back.get(p.id) } : p)));
+    if (sale.customerId && sale.debt > 0) {
+      setCustomers(customers.map((c) => (c.id === sale.customerId ? { ...c, balance: (c.balance || 0) - sale.debt } : c)));
+    }
+    setSales(sales.filter((s) => s.id !== sale.id));
+    setConfirmDelete(null);
+    setViewSale(null);
   };
 
-  const filteredSales = sales.filter(s => {
-    const matchesDate = filterDate ? s.date === filterDate : true;
-    if (!searchQuery) return matchesDate;
+  /* ----- ro'yxat ----- */
+  const [pFrom, pTo] = filterDate ? [filterDate, filterDate] : (PERIODS.find((p) => p.id === period)?.get() || ['', '']);
+  const q = searchQuery.trim().toLowerCase();
+  const filteredSales = sales
+    .filter((s) => {
+      if (!inRange(s.date, pFrom, pTo)) return false;
+      if (!q) return true;
+      if (searchType === 'id') return s.id.toLowerCase().includes(q);
+      if (searchType === 'customer') return (s.customerName || '1 martalik mijoz').toLowerCase().includes(q);
+      return (s.items || []).some((i) => i.name.toLowerCase().includes(q));
+    })
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
 
-    if (searchType === 'id') {
-      return matchesDate && s.id.toLowerCase().includes(searchQuery.toLowerCase());
-    } else if (searchType === 'customer') {
-      return matchesDate && s.customerName && s.customerName.toLowerCase().includes(searchQuery.toLowerCase());
-    } else {
-      return matchesDate && s.items.some(i => i.name.toLowerCase().includes(searchQuery.toLowerCase()));
-    }
+  const grouped = [...groupBy(filteredSales, (s) => s.date).entries()];
+  const today = todayStr();
+  const todays = sales.filter((s) => s.date === today);
+  const showProfit = settings.showCostPrice !== false;
+
+  const catalog = products.filter((p) => {
+    const t = productSearch.trim().toLowerCase();
+    return !t || p.name.toLowerCase().includes(t) || (p.barcode || '').includes(t);
   });
+  const filteredCustomersList = customers.filter((c) => c.name.toLowerCase().includes(customerSearchQuery.toLowerCase()) || (c.phone || '').includes(customerSearchQuery));
 
-  const filteredProductsCatalog = products.filter(p => p.name.toLowerCase().includes(productSearch.toLowerCase()));
-  const filteredCustomersList = customers.filter(c => c.name.toLowerCase().includes(customerSearchQuery.toLowerCase()));
-
+  /* ======================= RENDER ======================= */
   return (
     <div className="space-y-4 pb-10">
-      
-      <div className="flex items-center justify-between bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
-        <div>
-          <h2 className="text-lg font-bold text-slate-800 flex items-center gap-2">
-            <ShoppingCart className="w-5 h-5 text-blue-600" />
-            Savdo Hujjatlari
-          </h2>
-          <p className="text-xs text-slate-400 mt-0.5">Jami sotuvlar: <span className="font-bold text-slate-700">{sales.length} ta</span></p>
-        </div>
+      <PageHeader
+        icon={ShoppingCart}
+        title="Savdo"
+        subtitle={`Jami sotuvlar: ${sales.length} ta`}
+        action={<PrimaryButton onClick={() => handleOpenModal()}><Plus className="w-4 h-4" />Yangi sotuv</PrimaryButton>}
+      />
 
-        <button
-          onClick={() => handleOpenModal()}
-          className="bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-blue-500/20 transition cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          Yangi sotuv
-        </button>
+      {/* Bugungi ko'rsatkichlar */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <StatCard label="Bugungi savdo" value={fmt(sum(todays, (s) => s.totalAmount))} suffix="UZS" icon={ShoppingCart} tone="green" hint={niceDate(today)} />
+        <StatCard label="Savdolar soni" value={fmt(todays.length)} suffix="ta" icon={Receipt} tone="blue" hint={`${fmt(sum(todays, saleQty))} dona tovar`} />
+        {showProfit
+          ? <StatCard label="Bugungi foyda" value={fmt(sum(todays, saleProfit))} suffix="UZS" icon={TrendingUp} tone="violet" hint="Yalpi (xarajatsiz)" />
+          : <StatCard label="Naqd + plastik" value={fmt(sum(todays, (s) => (s.cashAmount || 0) + (s.cardAmount || 0)))} suffix="UZS" icon={Banknote} tone="violet" />}
+        <StatCard label="Bugun qarzga" value={fmt(sum(todays, (s) => s.debt))} suffix="UZS" icon={HandCoins} tone="red" hint={`${todays.filter((s) => s.debt > 0).length} ta savdo`} />
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-        <div className="relative">
-          <Calendar className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
-          <input 
+      {/* Filtrlar */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-3 shadow-sm space-y-2.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {PERIOD_CHIPS.map((p) => (
+            <button
+              key={p.id}
+              onClick={() => { setPeriod(p.id); setFilterDate(''); }}
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer shrink-0 ${!filterDate && period === p.id ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+            >
+              {p.label}
+            </button>
+          ))}
+          <input
             type="date"
             value={filterDate}
             onChange={(e) => setFilterDate(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-blue-500 shadow-sm"
+            className={`px-2 py-1 border rounded-lg text-[11px] shrink-0 ${filterDate ? 'border-slate-800 bg-slate-50' : 'border-slate-200 bg-slate-50'}`}
           />
         </div>
-
-        <div className="relative sm:col-span-2 flex gap-1">
+        <div className="flex gap-2">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
-            <input 
+            <input
               type="text"
               placeholder="Qidirish..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-blue-500 shadow-sm"
+              className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-blue-500"
             />
           </div>
-
           <select
             value={searchType}
             onChange={(e) => setSearchType(e.target.value)}
-            className="bg-white border border-slate-200 text-xs font-medium px-2 py-2 rounded-xl focus:outline-none text-slate-600 shadow-sm cursor-pointer"
+            className="bg-slate-50 border border-slate-200 text-xs font-medium px-2 py-2 rounded-xl text-slate-600 cursor-pointer"
           >
-            <option value="product">Tovar bo'yicha</option>
-            <option value="id">ID bo'yicha</option>
-            <option value="customer">Mijoz bo'yicha</option>
+            <option value="product">Tovar</option>
+            <option value="id">ID</option>
+            <option value="customer">Mijoz</option>
           </select>
         </div>
       </div>
 
-      <div className="space-y-2.5">
-        {filteredSales.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-slate-400 text-sm">
-            Savdo hujjatlari topilmadi.
-          </div>
-        ) : (
-          filteredSales.map((sale) => (
-            <div 
-              key={sale.id}
-              className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex items-center justify-between gap-3"
-            >
-              <div className="space-y-1 min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold bg-blue-50 text-blue-600 px-2 py-0.5 rounded-md border border-blue-100">
-                    {sale.id}
-                  </span>
-                  <span className="text-xs text-slate-400">{sale.date}</span>
-                </div>
-                <h3 className="font-bold text-slate-800 text-sm truncate">
-                  {sale.customerName ? sale.customerName : "1 martalik mijoz"}
-                </h3>
-                <p className="text-[11px] text-slate-400">Tovarlar soni: {sale.items.reduce((s, i) => s + i.qty, 0)} ta</p>
-              </div>
+      {filteredSales.length > 0 && (
+        <div className="flex items-center justify-between px-1 text-xs text-slate-500">
+          <span>Topildi: <b className="text-slate-700">{filteredSales.length} ta</b></span>
+          <span>Jami: <b className="text-emerald-600">{money(sum(filteredSales, (s) => s.totalAmount))}</b></span>
+        </div>
+      )}
 
-              <div className="flex items-center gap-3 shrink-0">
-                <div className="text-right">
-                  <span className="text-[10px] text-slate-400 uppercase block">Sotuv summasi</span>
-                  <span className="text-sm font-bold text-emerald-600">
-                    {sale.totalAmount.toLocaleString()} UZS
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-1 bg-slate-50 p-1 rounded-xl border border-slate-100">
-                  <button
-                    onClick={() => handleOpenModal(sale)}
-                    className="p-1.5 text-slate-600 hover:text-blue-600 hover:bg-white rounded-lg transition cursor-pointer"
-                    title="Tahrirlash"
-                  >
-                    <Edit3 className="w-4 h-4" />
-                  </button>
-                  <button
-                    onClick={() => handleDeleteSale(sale)}
-                    className="p-1.5 text-slate-600 hover:text-rose-600 hover:bg-white rounded-lg transition cursor-pointer"
-                    title="O'chirish"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
+      {/* Savdolar ro'yxati (kunlar bo'yicha) */}
+      {filteredSales.length === 0 ? (
+        <div className="bg-white border border-slate-200 rounded-2xl"><EmptyState text="Savdo hujjatlari topilmadi" /></div>
+      ) : (
+        <div className="space-y-4">
+          {grouped.map(([date, list]) => (
+            <div key={date} className="space-y-2">
+              <div className="flex items-center justify-between px-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{date === today ? 'Bugun' : niceDate(date)}</span>
+                <span className="text-[11px] text-slate-400">{list.length} ta · <b className="text-slate-600">{fmt(sum(list, (s) => s.totalAmount))}</b></span>
               </div>
+              {list.map((sale) => {
+                const preview = (sale.items || []).slice(0, 2).map((i) => `${i.name} ×${i.qty}`).join(', ');
+                const more = (sale.items || []).length - 2;
+                return (
+                  <button
+                    key={sale.id}
+                    onClick={() => setViewSale(sale)}
+                    className="w-full text-left bg-white border border-slate-200 hover:border-blue-300 hover:shadow-md rounded-2xl p-3.5 shadow-sm transition cursor-pointer flex items-center gap-3"
+                  >
+                    <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${sale.debt > 0 ? 'bg-rose-50 text-rose-500' : 'bg-emerald-50 text-emerald-600'}`}>
+                      <ShoppingBag className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <Badge tone="blue">{sale.id}</Badge>
+                        <h3 className="font-bold text-slate-800 text-sm truncate">{sale.customerName || '1 martalik mijoz'}</h3>
+                      </div>
+                      <p className="text-[11px] text-slate-500 truncate">{preview}{more > 0 ? ` +${more} ta` : ''}</p>
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {sale.cashAmount > 0 && <Badge tone="green"><Banknote className="w-3 h-3" />{fmt(sale.cashAmount)}</Badge>}
+                        {sale.cardAmount > 0 && <Badge tone="blue"><CreditCard className="w-3 h-3" />{fmt(sale.cardAmount)}</Badge>}
+                        {sale.debt > 0 && <Badge tone="red"><HandCoins className="w-3 h-3" />Qarz {fmt(sale.debt)}</Badge>}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-base font-extrabold text-slate-800">{fmt(sale.totalAmount)}</div>
+                      <div className="text-[10px] text-slate-400">{saleQty(sale)} dona · UZS</div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-slate-300 shrink-0 hidden sm:block" />
+                  </button>
+                );
+              })}
             </div>
-          ))
-        )}
-      </div>
+          ))}
+        </div>
+      )}
 
+      {/* ===================== SAVDO TAFSILOTI ===================== */}
+      <Modal
+        open={!!viewSale}
+        onClose={() => setViewSale(null)}
+        title={viewSale ? `Savdo ${viewSale.id}` : ''}
+        subtitle={viewSale ? `${niceDate(viewSale.date)} · ${viewSale.customerName || '1 martalik mijoz'}` : ''}
+        maxWidth="max-w-lg"
+        footer={viewSale && (
+          <div className="flex items-center justify-between gap-2">
+            <button onClick={() => printReceipt(viewSale, settings.shopName)} className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold cursor-pointer">
+              <Printer className="w-4 h-4" />Chek
+            </button>
+            <div className="flex gap-2">
+              <button onClick={() => setConfirmDelete(viewSale)} className="flex items-center gap-1.5 px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-xl text-xs font-semibold cursor-pointer">
+                <Trash2 className="w-4 h-4" />O'chirish
+              </button>
+              <button onClick={() => handleOpenModal(viewSale)} className="flex items-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold cursor-pointer">
+                <Edit3 className="w-4 h-4" />Tahrirlash
+              </button>
+            </div>
+          </div>
+        )}
+      >
+        {viewSale && (
+          <div className="space-y-4">
+            <div className="space-y-2">
+              {viewSale.items.map((i, idx) => (
+                <div key={idx} className="flex items-center justify-between gap-3 bg-slate-50 rounded-xl px-3 py-2.5 text-xs">
+                  <div className="min-w-0">
+                    <div className="font-bold text-slate-800 text-sm truncate">{i.name}</div>
+                    <div className="text-slate-500">{i.qty} × {fmt(i.price)}</div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="font-bold text-slate-800">{fmt(i.qty * i.price)}</div>
+                    {showProfit && <div className={`text-[10px] ${i.price - (i.costPrice || 0) >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>foyda {fmt(i.qty * (i.price - (i.costPrice || 0)))}</div>}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="bg-slate-50 rounded-xl p-3 space-y-1.5 text-xs">
+              <div className="flex justify-between text-slate-500"><span>Tovarlar</span><span>{fmt(viewSale.subTotal ?? viewSale.totalAmount)}</span></div>
+              {viewSale.discount > 0 && <div className="flex justify-between text-rose-600"><span>Chegirma</span><span>-{fmt(viewSale.discount)}</span></div>}
+              <div className="flex justify-between text-base font-extrabold text-slate-800 pt-1.5 border-t border-slate-200"><span>Jami</span><span>{money(viewSale.totalAmount)}</span></div>
+              <div className="flex justify-between text-slate-500 pt-1"><span className="flex items-center gap-1"><Banknote className="w-3.5 h-3.5" />Naqd</span><span>{fmt(viewSale.cashAmount)}</span></div>
+              <div className="flex justify-between text-slate-500"><span className="flex items-center gap-1"><CreditCard className="w-3.5 h-3.5" />Plastik / o'tkazma</span><span>{fmt(viewSale.cardAmount)}</span></div>
+              {viewSale.debt > 0 && <div className="flex justify-between text-rose-600 font-bold"><span className="flex items-center gap-1"><HandCoins className="w-3.5 h-3.5" />Qarzga</span><span>{fmt(viewSale.debt)}</span></div>}
+              {showProfit && <div className="flex justify-between text-violet-600 font-semibold pt-1.5 border-t border-slate-200"><span>Yalpi foyda</span><span>{fmt(saleProfit(viewSale))}</span></div>}
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* O'chirishni tasdiqlash */}
+      <Modal
+        open={!!confirmDelete}
+        onClose={() => setConfirmDelete(null)}
+        title="Savdoni o'chirish"
+        subtitle={confirmDelete?.id}
+        maxWidth="max-w-sm"
+        footer={(
+          <div className="flex justify-end gap-2">
+            <button onClick={() => setConfirmDelete(null)} className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer">Bekor qilish</button>
+            <button onClick={() => gate(() => handleDeleteSale(confirmDelete))} className="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white cursor-pointer">Ha, o'chirish</button>
+          </div>
+        )}
+      >
+        <p className="text-sm text-slate-600 leading-relaxed">
+          Ushbu savdo hujjati o'chiriladi. Tovarlar omborga qaytariladi{confirmDelete?.debt > 0 ? " va mijoz qarzi kamaytiriladi" : ''}.
+        </p>
+      </Modal>
+
+      {gateModal}
+
+      {/* ===================== YANGI SOTUV (POS) ===================== */}
       {isModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-2 sm:p-4">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-4 sm:p-5 shadow-2xl space-y-4 max-h-[92vh] flex flex-col">
-            
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                {step !== 'catalog' && (
-                  <button onClick={() => setStep('catalog')} className="p-1 hover:bg-slate-100 rounded-lg cursor-pointer">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm md:p-4 flex">
+          <div className="bg-slate-50 w-full max-w-6xl mx-auto md:rounded-3xl flex flex-col overflow-hidden shadow-2xl animate-slide-up relative">
+
+            {/* Sarlavha */}
+            <div className="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {mobileView === 'cart' && (
+                  <button onClick={() => setMobileView('catalog')} className="md:hidden p-1.5 hover:bg-slate-100 rounded-lg cursor-pointer">
                     <ArrowLeft className="w-5 h-5 text-slate-600" />
                   </button>
                 )}
-                <h3 className="font-bold text-slate-800 text-base">
-                  {step === 'catalog' && "Tovar tanlash"}
-                  {step === 'cart' && "Savatdagi tovarlar"}
-                  {step === 'checkout' && "Mijoz va To'lov"}
-                </h3>
+                <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+                  <ShoppingCart className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="font-bold text-slate-800 text-base truncate">{editingSale ? `${editingSale.id} ni tahrirlash` : 'Yangi sotuv'}</h3>
+                  <p className="text-[11px] text-slate-400 hidden sm:block">{niceDate(editingSale ? editingSale.date : todayStr())}</p>
+                </div>
               </div>
-
-              <div className="flex items-center gap-2">
-                {step === 'catalog' && (
-                  <button
-                    onClick={() => setStep('cart')}
-                    className="relative bg-blue-50 text-blue-600 hover:bg-blue-100 px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
-                  >
-                    <ShoppingBag className="w-4 h-4" />
-                    Savat
-                    {totalItemsCount > 0 && (
-                      <span className="absolute -top-1.5 -right-1.5 bg-rose-500 text-white text-[10px] w-5 h-5 rounded-full flex items-center justify-center font-bold">
-                        {totalItemsCount}
-                      </span>
-                    )}
-                  </button>
-                )}
-                <button onClick={() => setIsModalOpen(false)} className="p-1 rounded-lg hover:bg-slate-100 text-slate-500 cursor-pointer">
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
+              <button onClick={closeModal} className="p-2 rounded-xl hover:bg-slate-100 text-slate-500 cursor-pointer shrink-0"><X className="w-5 h-5" /></button>
             </div>
 
-            {step === 'catalog' && (
-              <div className="flex-1 overflow-y-auto space-y-3 pr-1">
-                <div className="relative">
-                  <Search className="absolute left-3.5 top-3 w-4 h-4 text-slate-400" />
-                  <input 
-                    type="text"
-                    placeholder="Tovar nomini yozib qidiring..."
-                    value={productSearch}
-                    onChange={(e) => setProductSearch(e.target.value)}
-                    className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-
-                <div className="space-y-2.5">
-                  {filteredProductsCatalog.map((prod) => {
-                    const cartItem = cart.find(i => i.productId === prod.id);
-                    const qty = cartItem ? cartItem.qty : 0;
-                    const currentPrice = cartItem ? cartItem.price : (prod.salePrice || 0);
-
-                    return (
-                      <div key={prod.id} className="bg-slate-50/80 border border-slate-200/80 rounded-2xl p-3.5 space-y-2.5">
-                        <div className="flex justify-between items-start gap-2">
-                          <div className="space-y-0.5">
-                            <h4 className="font-bold text-slate-800 text-sm">{prod.name}</h4>
-                            <div className="text-[11px] text-slate-500 space-y-0.5">
-                              {settings.showCostPrice && (
-                                <div className="flex gap-2">
-                                  <span>Tannarx:</span>
-                                  <strong className="text-slate-700">{Number(prod.costPrice || 0).toLocaleString()} so'm</strong>
-                                </div>
-                              )}
-                              <div className="flex gap-2">
-                                <span>Qoldiq:</span>
-                                <strong className="text-slate-700">{prod.stock}</strong>
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="text-right">
-                            <span className="text-[10px] text-slate-400 block uppercase">Sotuv narxi</span>
-                            <input 
-                              type="number"
-                              value={currentPrice}
-                              onChange={(e) => handleUpdateCartPrice(prod.id, e.target.value)}
-                              className="w-28 text-right font-bold text-blue-600 bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs focus:outline-none focus:border-blue-500"
-                            />
-                            <span className="text-[10px] text-slate-400 ml-1">so'm</span>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center justify-between pt-2 border-t border-slate-200/60">
-                          <span className="text-xs text-slate-500 font-medium">Soni:</span>
-                          
-                          <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl p-1 shadow-xs">
-                            <button
-                              onClick={() => handleUpdateCartQty(prod, -1)}
-                              className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center font-bold transition cursor-pointer"
-                            >
-                              -
-                            </button>
-
-                            <input 
-                              type="number"
-                              value={qty}
-                              onChange={(e) => handleSetExactQty(prod, e.target.value)}
-                              className="w-12 text-center font-bold text-slate-800 text-sm focus:outline-none"
-                            />
-
-                            <button
-                              onClick={() => handleUpdateCartQty(prod, 1)}
-                              className="w-8 h-8 rounded-lg bg-blue-600 hover:bg-blue-700 text-white flex items-center justify-center font-bold transition cursor-pointer shadow-sm"
-                            >
-                              +
-                            </button>
-                          </div>
-                        </div>
-
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="pt-3 border-t border-slate-100 flex justify-between items-center">
-                  <span className="text-xs text-slate-500 font-medium">Tanlangan tovarlar: {totalItemsCount} ta</span>
-                  <button
-                    onClick={() => {
-                      if (cart.length === 0) {
-                        alert("Iltimos, kamida 1 ta tovar tanlang!");
-                        return;
-                      }
-                      setStep('cart');
-                    }}
-                    className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-md shadow-blue-500/20 cursor-pointer"
-                  >
-                    Savatga o'tish ({totalItemsCount})
-                  </button>
-                </div>
+            {/* Xabar */}
+            {toast && (
+              <div className={`absolute top-16 left-1/2 -translate-x-1/2 z-20 px-4 py-2 rounded-xl text-xs font-semibold shadow-lg flex items-center gap-2 animate-slide-up ${toast.tone === 'error' ? 'bg-rose-600 text-white' : 'bg-emerald-600 text-white'}`}>
+                <AlertCircle className="w-4 h-4" />{toast.msg}
               </div>
             )}
 
-            {step === 'cart' && (
-              <div className="flex-1 overflow-y-auto space-y-3 pr-1">
-                <div className="space-y-2">
-                  {cart.map((item) => (
-                    <div key={item.productId} className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between gap-3 text-xs">
-                      <div className="space-y-0.5 flex-1 min-w-0">
-                        <h4 className="font-bold text-slate-800 text-sm truncate">{item.name}</h4>
-                        <p className="text-slate-500">Olingan: <strong className="text-slate-700">{item.qty} dona</strong></p>
-                        <p className="text-slate-400">1 donasi: {item.price.toLocaleString()} so'm</p>
-                      </div>
+            <div className="flex-1 min-h-0 md:grid md:grid-cols-[1fr_390px]">
 
-                      <div className="flex items-center gap-3 shrink-0">
-                        <span className="font-bold text-emerald-600 text-sm">
-                          {(item.qty * item.price).toLocaleString()} so'm
-                        </span>
-
-                        <button 
-                          onClick={() => handleRemoveCartItem(item.productId)}
-                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-white rounded-lg transition cursor-pointer"
-                          title="O'chirish"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="bg-slate-50 border border-slate-200 p-4 rounded-xl space-y-1.5">
-                  <div className="flex justify-between text-xs text-slate-500">
-                    <span>Jami tovarlar soni:</span>
-                    <strong className="text-slate-800">{totalItemsCount} ta</strong>
-                  </div>
-                  <div className="flex justify-between text-sm font-bold text-slate-800 pt-1 border-t border-slate-200">
-                    <span>Jami Summa:</span>
-                    <span className="text-blue-600">{subTotal.toLocaleString()} UZS</span>
+              {/* ---------- KATALOG ---------- */}
+              <section className={`${mobileView === 'catalog' ? 'flex' : 'hidden'} md:flex flex-col min-h-0 h-full`}>
+                <div className="p-3 bg-slate-50 shrink-0">
+                  <div className="relative">
+                    <Search className="absolute left-3.5 top-3 w-4 h-4 text-slate-400" />
+                    <input
+                      ref={searchRef}
+                      autoFocus
+                      type="text"
+                      placeholder="Tovar nomi yoki shtrix-kod (Enter — qo'shish)..."
+                      value={productSearch}
+                      onChange={(e) => setProductSearch(e.target.value)}
+                      onKeyDown={handleBarcodeEnter}
+                      className="w-full pl-10 pr-10 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-blue-500 shadow-sm"
+                    />
+                    <ScanLine className="absolute right-3.5 top-3 w-4 h-4 text-slate-300" />
                   </div>
                 </div>
 
-                <div className="pt-2 flex justify-between">
-                  <button
-                    onClick={() => setStep('catalog')}
-                    className="px-4 py-2 bg-slate-100 text-slate-600 rounded-xl text-xs font-semibold hover:bg-slate-200 cursor-pointer"
-                  >
-                    Orqaga
-                  </button>
-
-                  <button
-                    onClick={() => setStep('checkout')}
-                    className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-md shadow-blue-500/20 cursor-pointer"
-                  >
-                    Davom etish
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {step === 'checkout' && (
-              <div className="flex-1 overflow-y-auto space-y-4 pr-1">
-                
-                <div className="space-y-1.5 relative customer-dropdown-container">
-                  <label className="text-xs font-semibold text-slate-600 uppercase">Mijozni tanlash (Majburiy emas)</label>
-
-                  {targetCustomer ? (
-                    <div className="flex items-center justify-between bg-blue-50 border border-blue-200 px-3 py-2.5 rounded-xl">
-                      <div>
-                        <span className="font-bold text-slate-800 text-sm block">{targetCustomer.name}</span>
-                        <span className="text-[11px] text-rose-600 font-semibold">
-                          Jami qarzi: {Number(targetCustomer.balance || 0).toLocaleString()} UZS
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => { setTargetCustomer(null); setIsCustDropdownOpen(true); }}
-                        className="text-xs text-blue-600 font-semibold hover:underline cursor-pointer"
-                      >
-                        O'zgartirish
-                      </button>
-                    </div>
+                <div className="flex-1 overflow-y-auto px-3 pb-24 md:pb-3">
+                  {catalog.length === 0 ? (
+                    <EmptyState text="Tovar topilmadi" />
                   ) : (
-                    <div className="space-y-2">
-                      <div className="relative flex gap-2">
-                        <div className="relative flex-1">
-                          <Search className="absolute left-3.5 top-3 w-4 h-4 text-slate-400" />
-                          <input 
-                            type="text"
-                            placeholder="Mijozni qidirish..."
-                            value={customerSearchQuery}
-                            onFocus={() => setIsCustDropdownOpen(true)}
-                            onChange={(e) => {
-                              setCustomerSearchQuery(e.target.value);
-                              setIsCustDropdownOpen(true);
-                            }}
-                            className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-blue-500"
-                          />
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                      {catalog.map((prod) => {
+                        const inCart = cart.find((i) => i.productId === prod.id);
+                        const avail = available(prod);
+                        const out = avail <= 0;
+                        const low = !out && avail <= (Number(settings.lowStockLimit) || 10);
+                        return (
+                          <div
+                            key={prod.id}
+                            className={`relative bg-white border rounded-2xl p-3 flex flex-col gap-2 transition shadow-sm ${inCart ? 'border-blue-500 ring-2 ring-blue-100' : 'border-slate-200 hover:border-blue-300'} ${out ? 'opacity-50' : ''}`}
+                          >
+                            <button
+                              onClick={() => addOne(prod)}
+                              disabled={out}
+                              className="text-left flex-1 cursor-pointer disabled:cursor-not-allowed"
+                            >
+                              <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center mb-2"><Package className="w-4 h-4" /></div>
+                              <h4 className="font-bold text-slate-800 text-[13px] leading-tight line-clamp-2">{prod.name}</h4>
+                              <div className="text-base font-extrabold text-blue-600 mt-1">{fmt(prod.salePrice)}</div>
+                              <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                                <Badge tone={out ? 'red' : low ? 'amber' : 'slate'}>{out ? 'Tugagan' : `${avail} dona`}</Badge>
+                                {settings.showCostPrice && prod.costPrice > 0 && <span className="text-[10px] text-slate-400">tannarx {fmt(prod.costPrice)}</span>}
+                              </div>
+                            </button>
 
-                          {isCustDropdownOpen && (
-                            <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-xl z-30 max-h-40 overflow-y-auto">
-                              {filteredCustomersList.length === 0 ? (
-                                <div className="p-3 text-xs text-slate-400 text-center">Mijoz topilmadi</div>
-                              ) : (
-                                filteredCustomersList.map(c => (
-                                  <div
-                                    key={c.id}
-                                    onClick={() => {
-                                      setTargetCustomer(c);
-                                      setIsCustDropdownOpen(false);
-                                      setCustomerSearchQuery('');
-                                    }}
-                                    className="px-3.5 py-2.5 text-xs hover:bg-blue-50 cursor-pointer flex justify-between items-center border-b border-slate-50"
-                                  >
-                                    <span className="font-bold text-slate-800">{c.name}</span>
-                                    <span className="text-slate-500">Qarzi: {Number(c.balance || 0).toLocaleString()} UZS</span>
-                                  </div>
-                                ))
-                              )}
-                            </div>
-                          )}
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => setShowNewCustForm(!showNewCustForm)}
-                          className="px-3 bg-blue-50 text-blue-600 border border-blue-200 rounded-xl hover:bg-blue-100 flex items-center gap-1 text-xs font-semibold cursor-pointer shrink-0"
-                          title="Yangi mijoz qo'shish"
-                        >
-                          <PlusCircle className="w-4 h-4" />
-                          Yangi
-                        </button>
-                      </div>
-
-                      {showNewCustForm && (
-                        <form onSubmit={handleCreateCustomer} className="bg-blue-50/60 p-3 rounded-xl border border-blue-100 space-y-2">
-                          <input 
-                            type="text"
-                            required
-                            placeholder="Mijoz ismi..."
-                            value={newCustName}
-                            onChange={(e) => setNewCustName(e.target.value)}
-                            className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
-                          />
-                          <input 
-                            type="text"
-                            placeholder="Telefon raqami..."
-                            value={newCustPhone}
-                            onChange={(e) => setNewCustPhone(e.target.value)}
-                            className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
-                          />
-                          <div className="flex justify-end gap-2">
-                            <button type="button" onClick={() => setShowNewCustForm(false)} className="px-3 py-1 text-xs text-slate-600">Bekor qilish</button>
-                            <button type="submit" className="px-3 py-1 bg-blue-600 text-white rounded-lg text-xs font-semibold">Qo'shish</button>
+                            {inCart ? (
+                              <div className="flex items-center justify-between bg-blue-50 rounded-xl p-1">
+                                <button onClick={() => setQty(prod, inCart.qty - 1)} className="w-8 h-8 rounded-lg bg-white text-slate-700 flex items-center justify-center shadow-sm cursor-pointer active:scale-90"><Minus className="w-4 h-4" /></button>
+                                <input
+                                  type="number"
+                                  value={inCart.qty}
+                                  onChange={(e) => setQty(prod, e.target.value)}
+                                  className="w-12 text-center font-extrabold text-blue-700 bg-transparent text-sm focus:outline-none"
+                                />
+                                <button onClick={() => addOne(prod)} className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shadow-sm cursor-pointer active:scale-90"><Plus className="w-4 h-4" /></button>
+                              </div>
+                            ) : (
+                              <button
+                                onClick={() => addOne(prod)}
+                                disabled={out}
+                                className="w-full py-2 rounded-xl bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-600 text-xs font-semibold flex items-center justify-center gap-1 transition cursor-pointer disabled:cursor-not-allowed disabled:hover:bg-slate-100 disabled:hover:text-slate-600"
+                              >
+                                <Plus className="w-3.5 h-3.5" />Qo'shish
+                              </button>
+                            )}
                           </div>
-                        </form>
-                      )}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
 
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-600 block">Skidka (Chegirma summasi)</label>
-                  <input 
-                    type="number"
-                    placeholder="0"
-                    value={discount}
-                    onChange={(e) => setDiscount(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-rose-600"
-                  />
-                </div>
+                {/* Mobil: pastdagi savat paneli */}
+                {cart.length > 0 && (
+                  <div className="md:hidden absolute bottom-0 left-0 right-0 p-3 bg-gradient-to-t from-slate-50 via-slate-50 to-transparent">
+                    <button
+                      onClick={() => setMobileView('cart')}
+                      className="w-full bg-blue-600 text-white rounded-2xl px-4 py-3 flex items-center justify-between shadow-xl shadow-blue-500/30 cursor-pointer active:scale-[0.98] transition"
+                    >
+                      <span className="flex items-center gap-2 text-sm font-semibold">
+                        <span className="relative">
+                          <ShoppingBag className="w-5 h-5" />
+                          <span className="absolute -top-2 -right-2.5 bg-rose-500 text-[10px] w-4 h-4 rounded-full flex items-center justify-center font-bold">{totalItemsCount}</span>
+                        </span>
+                        <span className="ml-1.5">Savatni ko'rish</span>
+                      </span>
+                      <span className="font-extrabold">{fmt(subTotal)} UZS</span>
+                    </button>
+                  </div>
+                )}
+              </section>
 
-                <div className="bg-slate-50 border border-slate-200 p-3 rounded-xl flex justify-between items-center text-sm font-bold">
-                  <span>Yakuniy Summa:</span>
-                  <span className="text-blue-600">{finalTotal.toLocaleString()} UZS</span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  
-                  <div className="space-y-1">
-                    <div className="flex justify-between items-center">
-                      <label className="text-[11px] font-semibold text-slate-600">Naqd pul to'lovi</label>
-                      <button
-                        type="button"
-                        onClick={handleFillCashTotal}
-                        className="p-1 text-blue-600 hover:bg-blue-50 rounded-lg transition cursor-pointer flex items-center gap-0.5 text-[10px] font-bold"
-                        title="To'liq summani naqdga kiritish"
-                      >
-                        <Zap className="w-3.5 h-3.5 text-blue-600" /> To'ldirish
-                      </button>
-                    </div>
-                    <input 
-                      type="number"
-                      placeholder="0"
-                      value={cashAmount}
-                      onChange={(e) => setCashAmount(e.target.value)}
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold"
-                    />
+              {/* ---------- SAVAT + TO'LOV ---------- */}
+              <section className={`${mobileView === 'cart' ? 'flex' : 'hidden'} md:flex flex-col min-h-0 h-full bg-white md:border-l border-slate-200`}>
+                <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5"><ShoppingBag className="w-4 h-4" />Savat ({totalItemsCount} dona)</h4>
+                    {cart.length > 0 && <button onClick={() => setCart([])} className="text-[11px] text-rose-500 hover:underline cursor-pointer">Tozalash</button>}
                   </div>
 
-                  <div className="space-y-1">
-                    <div className="flex justify-between items-center">
-                      <label className="text-[11px] font-semibold text-slate-600">Plastik / O'tkazma</label>
-                      <button
-                        type="button"
-                        onClick={handleFillCardTotal}
-                        className="p-1 text-blue-600 hover:bg-blue-50 rounded-lg transition cursor-pointer flex items-center gap-0.5 text-[10px] font-bold"
-                        title="To'liq summani plastikga kiritish"
-                      >
-                        <Zap className="w-3.5 h-3.5 text-blue-600" /> To'ldirish
-                      </button>
+                  {cart.length === 0 ? (
+                    <div className="text-center py-8 text-slate-400 text-xs border-2 border-dashed border-slate-200 rounded-2xl">
+                      <ShoppingBag className="w-8 h-8 mx-auto mb-2 text-slate-300" />
+                      Savat bo'sh. Katalogdan tovar tanlang.
                     </div>
-                    <input 
-                      type="number"
-                      placeholder="0"
-                      value={cardAmount}
-                      onChange={(e) => setCardAmount(e.target.value)}
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold"
-                    />
+                  ) : (
+                    <div className="space-y-2">
+                      {cart.map((item) => {
+                        const prod = products.find((p) => p.id === item.productId);
+                        return (
+                          <div key={item.productId} className="bg-slate-50 border border-slate-100 rounded-xl p-2.5 space-y-2">
+                            <div className="flex items-start justify-between gap-2">
+                              <h5 className="font-bold text-slate-800 text-xs leading-tight">{item.name}</h5>
+                              <button onClick={() => removeItem(item.productId)} className="text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"><Trash2 className="w-3.5 h-3.5" /></button>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <div className="flex items-center bg-white border border-slate-200 rounded-lg">
+                                <button onClick={() => prod && setQty(prod, item.qty - 1)} className="w-7 h-7 flex items-center justify-center text-slate-600 cursor-pointer"><Minus className="w-3.5 h-3.5" /></button>
+                                <input type="number" value={item.qty} onChange={(e) => prod && setQty(prod, e.target.value)} className="w-9 text-center text-xs font-bold focus:outline-none" />
+                                <button onClick={() => prod && addOne(prod)} className="w-7 h-7 flex items-center justify-center text-blue-600 cursor-pointer"><Plus className="w-3.5 h-3.5" /></button>
+                              </div>
+                              <span className="text-slate-400 text-xs">×</span>
+                              <input
+                                type="number"
+                                value={item.price}
+                                onChange={(e) => setPrice(item.productId, e.target.value)}
+                                className={`w-24 px-2 py-1.5 bg-white border rounded-lg text-xs font-bold text-right focus:outline-none focus:border-blue-500 ${showProfit && item.price < (item.costPrice || 0) ? 'border-rose-400 text-rose-600' : 'border-slate-200 text-slate-800'}`}
+                              />
+                              <span className="ml-auto font-extrabold text-slate-800 text-xs">{fmt(item.qty * item.price)}</span>
+                            </div>
+                            {showProfit && item.price < (item.costPrice || 0) && (
+                              <p className="text-[10px] text-rose-600 font-medium">⚠ Narx tannarxdan past ({fmt(item.costPrice)})</p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Mijoz */}
+                  <div className="space-y-1.5 customer-dropdown-container">
+                    <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5"><User className="w-3.5 h-3.5" />Mijoz <span className="font-normal normal-case text-slate-400">(ixtiyoriy)</span></label>
+                    {targetCustomer ? (
+                      <div className="flex items-center justify-between bg-blue-50 border border-blue-200 px-3 py-2 rounded-xl">
+                        <div className="min-w-0">
+                          <span className="font-bold text-slate-800 text-sm block truncate">{targetCustomer.name}</span>
+                          <span className={`text-[11px] font-semibold ${targetCustomer.balance > 0 ? 'text-rose-600' : 'text-slate-400'}`}>
+                            {targetCustomer.balance > 0 ? `Hozirgi qarzi: ${fmt(targetCustomer.balance)} UZS` : "Qarzi yo'q"}
+                          </span>
+                        </div>
+                        <button onClick={() => { setCustomerId(null); setCustomerFallback(null); setIsCustDropdownOpen(true); }} className="text-xs text-blue-600 font-semibold hover:underline cursor-pointer">O'zgartirish</button>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        <div className="flex gap-2">
+                          <div className="relative flex-1">
+                            <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
+                            <input
+                              type="text"
+                              placeholder="1 martalik mijoz — yoki qidiring..."
+                              value={customerSearchQuery}
+                              onFocus={() => setIsCustDropdownOpen(true)}
+                              onChange={(e) => { setCustomerSearchQuery(e.target.value); setIsCustDropdownOpen(true); }}
+                              className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-blue-500"
+                            />
+                            {isCustDropdownOpen && (
+                              <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-xl z-30 max-h-44 overflow-y-auto">
+                                {filteredCustomersList.length === 0 ? (
+                                  <div className="p-3 text-xs text-slate-400 text-center">Mijoz topilmadi</div>
+                                ) : filteredCustomersList.map((c) => (
+                                  <button
+                                    key={c.id}
+                                    onClick={() => { setCustomerId(c.id); setCustomerFallback(null); setIsCustDropdownOpen(false); setCustomerSearchQuery(''); }}
+                                    className="w-full px-3 py-2 text-xs hover:bg-blue-50 cursor-pointer flex justify-between items-center border-b border-slate-50 text-left"
+                                  >
+                                    <span className="font-bold text-slate-800">{c.name}</span>
+                                    {c.balance > 0 && <span className="text-rose-500">{fmt(c.balance)}</span>}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                          <button onClick={() => setShowNewCustForm(!showNewCustForm)} className="px-3 bg-blue-50 text-blue-600 border border-blue-200 rounded-xl hover:bg-blue-100 flex items-center gap-1 text-xs font-semibold cursor-pointer shrink-0">
+                            <UserPlus className="w-4 h-4" />Yangi
+                          </button>
+                        </div>
+                        {showNewCustForm && (
+                          <form onSubmit={handleCreateCustomer} className="bg-blue-50/60 p-3 rounded-xl border border-blue-100 space-y-2">
+                            <input type="text" required placeholder="Mijoz ismi..." value={newCustName} onChange={(e) => setNewCustName(e.target.value)} className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs" />
+                            <input type="text" placeholder="Telefon raqami..." value={newCustPhone} onChange={(e) => setNewCustPhone(e.target.value)} className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs" />
+                            <div className="flex justify-end gap-2">
+                              <button type="button" onClick={() => setShowNewCustForm(false)} className="px-3 py-1 text-xs text-slate-600 cursor-pointer">Bekor</button>
+                              <button type="submit" className="px-3 py-1 bg-blue-600 text-white rounded-lg text-xs font-semibold cursor-pointer flex items-center gap-1"><PlusCircle className="w-3.5 h-3.5" />Qo'shish</button>
+                            </div>
+                          </form>
+                        )}
+                      </div>
+                    )}
                   </div>
 
+                  {/* Chegirma */}
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5"><Percent className="w-3.5 h-3.5" />Chegirma (so'mda)</label>
+                    <div className="flex gap-2">
+                      <input type="number" placeholder="0" value={discount} onChange={(e) => setDiscount(e.target.value)} className="flex-1 min-w-0 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-rose-600 focus:outline-none focus:border-blue-500" />
+                      {[5, 10].map((p) => (
+                        <button key={p} onClick={() => setDiscount(Math.round(subTotal * p / 100) || '')} className="px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-600 cursor-pointer">{p}%</button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* To'lov */}
+                  <div className="space-y-2">
+                    <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">To'lov</label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-semibold text-slate-600 flex items-center gap-1"><Banknote className="w-3.5 h-3.5 text-emerald-600" />Naqd</span>
+                          <button onClick={() => { setCashAmount(finalTotal || ''); setCardAmount(''); }} className="text-[10px] font-bold text-blue-600 flex items-center gap-0.5 cursor-pointer"><Zap className="w-3 h-3" />Hammasi</button>
+                        </div>
+                        <input type="number" placeholder="0" value={cashAmount} onChange={(e) => setCashAmount(e.target.value)} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold focus:outline-none focus:border-emerald-500" />
+                      </div>
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-semibold text-slate-600 flex items-center gap-1"><CreditCard className="w-3.5 h-3.5 text-blue-600" />Plastik</span>
+                          <button onClick={() => { setCardAmount(finalTotal || ''); setCashAmount(''); }} className="text-[10px] font-bold text-blue-600 flex items-center gap-0.5 cursor-pointer"><Zap className="w-3 h-3" />Hammasi</button>
+                        </div>
+                        <input type="number" placeholder="0" value={cardAmount} onChange={(e) => setCardAmount(e.target.value)} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold focus:outline-none focus:border-blue-500" />
+                      </div>
+                    </div>
+                    {targetCustomer && finalTotal > 0 && (
+                      <button onClick={() => { setCashAmount(''); setCardAmount(''); }} className="w-full py-1.5 rounded-xl border border-dashed border-rose-300 text-rose-600 text-[11px] font-semibold hover:bg-rose-50 cursor-pointer flex items-center justify-center gap-1.5">
+                        <HandCoins className="w-3.5 h-3.5" />Butunlay qarzga yozish
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                <div className="pt-3 border-t border-slate-100 flex justify-between">
+                {/* Yakuniy panel */}
+                <div className="border-t border-slate-200 bg-white p-4 space-y-2.5 shrink-0">
+                  <div className="space-y-1 text-xs">
+                    <div className="flex justify-between text-slate-500"><span>Tovarlar</span><span>{fmt(subTotal)}</span></div>
+                    {discountNum > 0 && <div className="flex justify-between text-rose-600"><span>Chegirma</span><span>-{fmt(discountNum)}</span></div>}
+                    {debtAmount > 0 && cart.length > 0 && <div className="flex justify-between text-rose-600 font-semibold"><span>Qarzga qoladi</span><span>{fmt(debtAmount)}</span></div>}
+                    {changeAmount > 0 && <div className="flex justify-between text-emerald-600 font-semibold"><span>Qaytim</span><span>{fmt(changeAmount)}</span></div>}
+                    {showProfit && cart.length > 0 && <div className="flex justify-between text-violet-500"><span>Taxminiy foyda</span><span>{fmt(cartProfit)}</span></div>}
+                  </div>
+                  <div className="flex items-end justify-between">
+                    <span className="text-xs font-bold text-slate-500 uppercase">Jami</span>
+                    <span className="text-2xl font-extrabold text-slate-800">{fmt(finalTotal)} <span className="text-xs font-semibold text-slate-400">UZS</span></span>
+                  </div>
                   <button
-                    type="button"
-                    onClick={() => setStep('cart')}
-                    className="px-4 py-2 bg-slate-100 text-slate-600 rounded-xl text-xs font-semibold hover:bg-slate-200 cursor-pointer"
-                  >
-                    Orqaga
-                  </button>
-
-                  <button
-                    type="button"
                     onClick={handleSaveSale}
-                    className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-md shadow-emerald-500/20 cursor-pointer flex items-center gap-1.5"
+                    disabled={cart.length === 0}
+                    className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] disabled:bg-slate-300 disabled:shadow-none text-white font-bold text-sm shadow-lg shadow-emerald-500/25 transition cursor-pointer disabled:cursor-not-allowed flex items-center justify-center gap-2"
                   >
-                    <Check className="w-4 h-4" />
-                    Savdoni Yakunlash
+                    <Check className="w-5 h-5" />{editingSale ? "O'zgarishlarni saqlash" : 'Savdoni yakunlash'}
                   </button>
                 </div>
-
-              </div>
-            )}
-
+              </section>
+            </div>
           </div>
         </div>
       )}
-
     </div>
   );
 }

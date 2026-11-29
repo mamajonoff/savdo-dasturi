@@ -1,35 +1,15 @@
 import React, { useState, useRef } from 'react';
 import * as XLSX from 'xlsx';
+import { todayStr, nextDocId } from '../utils';
 import { 
   PackagePlus, Plus, Search, Calendar, ChevronRight, 
   Trash2, ArrowLeft, Check, X, UserPlus, Edit3,
   FileSpreadsheet, Download, PackageCheck
 } from 'lucide-react';
 
-export default function Kirim({ products, setProducts, suppliers = [], setSuppliers }) {
-  const [invoices, setInvoices] = useState(() => {
-    const saved = localStorage.getItem('app_invoices');
-    if (saved) { try { return JSON.parse(saved); } catch (e) {} }
-    return [
-      {
-        id: "K-1001",
-        date: "2026-11-10",
-        supplierName: "Grand Qurilish MCHJ",
-        totalAmount: 4350000,
-        paidAmount: 2000000,
-        items: [
-          { id: 101, productId: 1, productName: "Sement M-500", qty: 30, costPrice: 75000, priceChakana: 85000, priceOptom: 82000 },
-          { id: 102, productId: 2, productName: "Profil pipe 40x40", qty: 75, costPrice: 28000, priceChakana: 32000, priceOptom: 30000 }
-        ]
-      }
-    ];
-  });
-
-  // Ma'lumotlarni saqlash yordamchisi
-  const updateInvoices = (newInvoices) => {
-    setInvoices(newInvoices);
-    localStorage.setItem('app_invoices', JSON.stringify(newInvoices));
-  };
+export default function Kirim({ products, setProducts, suppliers = [], setSuppliers, invoices = [], setInvoices }) {
+  // Hujjatlar App darajasida saqlanadi (hisobotlar ham foydalanishi uchun)
+  const updateInvoices = (newInvoices) => setInvoices(newInvoices);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [searchType, setSearchType] = useState('name');
@@ -221,8 +201,8 @@ export default function Kirim({ products, setProducts, suppliers = [], setSuppli
     const debt = totalInvoiceSum - paid;
 
     const newInvoice = {
-      id: `K-${1000 + invoices.length + 1}`,
-      date: new Date().toISOString().split('T')[0],
+      id: nextDocId('K', invoices),
+      date: todayStr(),
       supplierName: selectedSupplier,
       totalAmount: totalInvoiceSum,
       paidAmount: paid,

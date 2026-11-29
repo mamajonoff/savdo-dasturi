@@ -1,4 +1,7 @@
 import React, { useState } from 'react';
+import { StatCard, Segmented } from '../components/ui';
+import { fmt } from '../utils';
+import { HandCoins, Users as UsersIcon } from 'lucide-react';
 import { Users, Plus, Search, Phone, MapPin, Edit2, Trash2, X } from 'lucide-react';
 
 export default function Mijozlar({ customers, setCustomers }) {
@@ -54,7 +57,10 @@ export default function Mijozlar({ customers, setCustomers }) {
     }
   };
 
-  const filteredCustomers = customers.filter(c => 
+  const [debtFilter, setDebtFilter] = useState('all');
+  const totalDebt = customers.reduce((a, x) => a + Math.max(0, x.balance || 0), 0);
+  const debtCount = customers.filter(x => x.balance > 0).length;
+  const filteredCustomers = customers.filter(x => debtFilter === 'all' || x.balance > 0).filter(c => 
     c.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
     (c.phone && c.phone.includes(searchQuery))
   );
@@ -82,6 +88,11 @@ export default function Mijozlar({ customers, setCustomers }) {
       </div>
 
       {/* Qidiruv oynasi */}
+      <div className="grid grid-cols-2 gap-3">
+        <StatCard label="Umumiy qarz (mijozlar bizga)" value={fmt(totalDebt)} suffix="UZS" icon={HandCoins} tone="red" />
+        <StatCard label="Qarzdorlar" value={fmt(debtCount)} suffix="ta" icon={UsersIcon} tone="amber" hint={`Jami ${customers.length} tadan`} />
+      </div>
+
       <div className="relative">
         <Search className="absolute left-3.5 top-3 w-4 h-4 text-slate-400" />
         <input 
@@ -94,6 +105,8 @@ export default function Mijozlar({ customers, setCustomers }) {
       </div>
 
       {/* Mijozlar ro'yxati */}
+      <Segmented value={debtFilter} onChange={setDebtFilter} options={[{ id: 'all', label: 'Hammasi', count: customers.length }, { id: 'debt', label: 'Qarzdorlar', count: debtCount }]} />
+
       <div className="space-y-2.5">
         {filteredCustomers.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-slate-400 text-sm">
