@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Settings, Shield, Store, Check, Download, Upload, PackageX, Database } from 'lucide-react';
 import { todayStr } from '../utils';
+import { saveKeys } from '../hooks';
+import { isFirebaseConfigured } from '../firebase';
 
 export default function Sozlamalar({ settings, setSettings }) {
   const [shopName, setShopName] = useState(settings.shopName || "Mening Do'konim");
@@ -195,8 +197,10 @@ function BackupCard() {
         const keys = Object.keys(data).filter((k) => BACKUP_KEYS.includes(k));
         if (keys.length === 0) throw new Error('bad');
         if (!window.confirm("Joriy ma'lumotlar zaxiradagi ma'lumotlar bilan almashtiriladi. Davom etasizmi?")) return;
-        keys.forEach((k) => localStorage.setItem(k, JSON.stringify(data[k])));
-        window.location.reload();
+        const picked = Object.fromEntries(keys.map((k) => [k, data[k]]));
+        saveKeys(picked)
+          .then(() => window.location.reload())
+          .catch(() => setMsg("Bulutga yozib bo'lmadi. Internetni tekshiring!"));
       } catch {
         setMsg("Fayl noto'g'ri formatda!");
       }
@@ -212,7 +216,9 @@ function BackupCard() {
         Ma'lumotlar zaxirasi
       </h3>
       <p className="text-xs text-slate-500 leading-relaxed">
-        Barcha ma'lumotlar shu brauzerda saqlanadi. Brauzer tozalansa yoki boshqa qurilmaga o'tsangiz yo'qolishi mumkin — vaqti-vaqti bilan zaxira nusxa oling.
+        {isFirebaseConfigured
+          ? "Ma'lumotlar Firebase bulutida saqlanadi va barcha qurilmalarda sinxron ishlaydi. Baribir vaqti-vaqti bilan zaxira nusxa olib turing."
+          : "Barcha ma'lumotlar shu brauzerda saqlanadi. Brauzer tozalansa yoki boshqa qurilmaga o'tsangiz yo'qolishi mumkin — vaqti-vaqti bilan zaxira nusxa oling."}
       </p>
       <div className="grid grid-cols-2 gap-3">
         <button onClick={exportData} className="py-2.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer">

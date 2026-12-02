@@ -17,7 +17,9 @@ import TovarQaytarish from './pages/TovarQaytarish';
 import Savdo from './pages/Savdo';
 import Hisobotlar from './pages/Hisobotlar';
 import Sozlamalar from './pages/Sozlamalar';
-import { useLocalStorage } from './hooks';
+import { useLocalStorage, useCloudState } from './hooks';
+import { signOut } from 'firebase/auth';
+import { auth } from './firebase';
 
 const NAV_GROUPS = [
   {
@@ -62,44 +64,44 @@ export default function App() {
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [activeTab, setActiveTab] = useLocalStorage('app_active_tab', 'home');
 
-  const [settings, setSettings] = useLocalStorage('app_settings', {
+  const [settings, setSettings] = useCloudState('app_settings', {
     shopName: "Mening Do'konim", showCostPrice: true, defaultPriceType: 'chakana', password: '', lowStockLimit: 10,
   });
-  const [employees, setEmployees] = useLocalStorage('app_employees', [
+  const [employees, setEmployees] = useCloudState('app_employees', [
     { id: 1, name: 'Ali Valiyev', phone: '+998 90 123 45 67', salary: 4500000 },
   ]);
-  const [products, setProducts] = useLocalStorage('app_products', [
+  const [products, setProducts] = useCloudState('app_products', [
     { id: 1, name: 'Sement M-500', barcode: '4780012345678', stock: 45, costPrice: 75000, salePrice: 85000, hasOperations: true },
     { id: 2, name: 'Profil pipe 40x40', barcode: '4780098765432', stock: 120, costPrice: 24000, salePrice: 28000, hasOperations: true },
   ]);
-  const [customers, setCustomers] = useLocalStorage('app_customers', [
+  const [customers, setCustomers] = useCloudState('app_customers', [
     { id: 1, name: 'Anvar Toshmatov', phone: '+998 90 555 44 33', address: 'Chilonzor', balance: 150000, hasOperations: true },
   ]);
-  const [suppliers, setSuppliers] = useLocalStorage('app_suppliers', [
+  const [suppliers, setSuppliers] = useCloudState('app_suppliers', [
     { id: 1, name: 'Grand Qurilish MCHJ', phone: '+998 71 200 11 22', address: 'Sergeli', balance: 0, hasOperations: true },
   ]);
-  const [expenseTypes, setExpenseTypes] = useLocalStorage('app_expense_types', [{ id: 1, name: "Ijara to'lovi" }]);
-  const [expenses, setExpenses] = useLocalStorage('app_expenses', [
+  const [expenseTypes, setExpenseTypes] = useCloudState('app_expense_types', [{ id: 1, name: "Ijara to'lovi" }]);
+  const [expenses, setExpenses] = useCloudState('app_expenses', [
     { id: 'X-1001', date: '2026-11-10', basis: "Ijara to'lovi", amount: 1500000, comment: 'Noyabr oyi uchun' },
   ]);
-  const [payments, setPayments] = useLocalStorage('app_payments', [
+  const [payments, setPayments] = useCloudState('app_payments', [
     { id: 'T-1001', date: '2026-11-10', targetType: 'customer', targetId: 1, targetName: 'Anvar Toshmatov', action: 'in', amount: 200000 },
   ]);
-  const [returnsList, setReturnsList] = useLocalStorage('app_returns', [
+  const [returnsList, setReturnsList] = useCloudState('app_returns', [
     {
       id: 'Q-1001', date: '2026-11-10', returnType: 'customer', targetId: 1, targetName: 'Anvar Toshmatov',
       totalAmount: 85000, refundAmount: 85000,
       items: [{ productId: 1, productName: 'Sement M-500', qty: 1, price: 85000 }],
     },
   ]);
-  const [sales, setSales] = useLocalStorage('app_sales', [
+  const [sales, setSales] = useCloudState('app_sales', [
     {
       id: 'S-1001', date: '2026-11-10', customerId: 1, customerName: 'Anvar Toshmatov',
       items: [{ productId: 1, name: 'Sement M-500', qty: 2, price: 85000, costPrice: 75000 }],
       subTotal: 170000, discount: 0, totalAmount: 170000, cashAmount: 170000, cardAmount: 0, debt: 0,
     },
   ]);
-  const [invoices, setInvoices] = useLocalStorage('app_invoices', [
+  const [invoices, setInvoices] = useCloudState('app_invoices', [
     {
       id: 'K-1001', date: '2026-11-10', supplierName: 'Grand Qurilish MCHJ', totalAmount: 4350000, paidAmount: 2000000,
       items: [
@@ -121,7 +123,11 @@ export default function App() {
 
   const handleLogout = () => {
     setIsUserMenuOpen(false);
-    alert('Dasturdan chiqildi!');
+    if (auth) {
+      signOut(auth);
+    } else {
+      alert('Dasturdan chiqildi!');
+    }
   };
 
   const shopName = settings.shopName || "Mening Do'konim";
