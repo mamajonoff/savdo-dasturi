@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Settings, Shield, Store, Check, Download, Upload, PackageX, Database, Wallet } from 'lucide-react';
 import { todayStr } from '../utils';
 
-export default function Sozlamalar({ settings, setSettings }) {
+export default function Sozlamalar({ settings, setSettings, backup }) {
   const [shopName, setShopName] = useState(settings.shopName || "Mening Do'konim");
   const [showCostPrice, setShowCostPrice] = useState(settings.showCostPrice ?? true);
   const [defaultPriceType, setDefaultPriceType] = useState(settings.defaultPriceType || 'chakana');
@@ -23,7 +23,6 @@ export default function Sozlamalar({ settings, setSettings }) {
       lowStockLimit: Math.max(0, Number(lowStockLimit) || 0)
     };
     setSettings(newSettings);
-    localStorage.setItem('app_settings', JSON.stringify(newSettings));
     setSavedMsg(true);
     setTimeout(() => setSavedMsg(false), 2000);
   };
@@ -178,23 +177,18 @@ export default function Sozlamalar({ settings, setSettings }) {
 
       </form>
 
-      <BackupCard />
+      <BackupCard backup={backup} />
     </div>
   );
 }
 
 const BACKUP_KEYS = ['app_settings', 'app_employees', 'app_products', 'app_customers', 'app_suppliers', 'app_expense_types', 'app_expenses', 'app_payments', 'app_returns', 'app_sales', 'app_invoices'];
 
-function BackupCard() {
+function BackupCard({ backup }) {
   const [msg, setMsg] = useState('');
 
   const exportData = () => {
-    const data = {};
-    BACKUP_KEYS.forEach((k) => {
-      const v = localStorage.getItem(k);
-      if (v !== null) data[k] = JSON.parse(v);
-    });
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(backup.data, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `savdo_zaxira_${todayStr()}.json`;
@@ -213,8 +207,10 @@ function BackupCard() {
         const keys = Object.keys(data).filter((k) => BACKUP_KEYS.includes(k));
         if (keys.length === 0) throw new Error('bad');
         if (!window.confirm("Joriy ma'lumotlar zaxiradagi ma'lumotlar bilan almashtiriladi. Davom etasizmi?")) return;
-        keys.forEach((k) => localStorage.setItem(k, JSON.stringify(data[k])));
-        window.location.reload();
+        const picked = {};
+        keys.forEach((k) => { picked[k] = data[k]; });
+        backup.restore(picked);
+        setMsg("Zaxira tiklandi");
       } catch {
         setMsg("Fayl noto'g'ri formatda!");
       }
@@ -230,7 +226,7 @@ function BackupCard() {
         Ma'lumotlar zaxirasi
       </h3>
       <p className="text-xs text-slate-500 leading-relaxed">
-        Barcha ma'lumotlar shu brauzerda saqlanadi. Brauzer tozalansa yoki boshqa qurilmaga o'tsangiz yo'qolishi mumkin — vaqti-vaqti bilan zaxira nusxa oling.
+        Ma'lumotlaringizning nusxasini faylga saqlab qo'ying yoki avvalgi nusxadan tiklang. Bulut rejimida ma'lumotlar avtomatik saqlanadi, bu esa qo'shimcha ehtiyot uchun.
       </p>
       <div className="grid grid-cols-2 gap-3">
         <button onClick={exportData} className="py-2.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer">

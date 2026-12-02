@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   Menu, X, User, LogOut, PackagePlus, ShoppingCart,
   CreditCard, BarChart3, TrendingDown, RotateCcw,
-  Boxes, Users, Truck, UserCheck, Settings, Home as HomeIcon, Store
+  Boxes, Users, Truck, UserCheck, Settings, Home as HomeIcon, Store, Cloud, CloudOff
 } from 'lucide-react';
 
 import Home from './pages/Home';
@@ -18,6 +18,10 @@ import Savdo from './pages/Savdo';
 import Hisobotlar from './pages/Hisobotlar';
 import Sozlamalar from './pages/Sozlamalar';
 import { useLocalStorage } from './hooks';
+import { useList, useDoc } from './store';
+import { useAuth } from './auth/AuthContext';
+import { Splash } from './auth/AuthGate';
+import MigrationPrompt from './auth/MigrationPrompt';
 
 const NAV_GROUPS = [
   {
@@ -62,52 +66,52 @@ export default function App() {
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [activeTab, setActiveTab] = useLocalStorage('app_active_tab', 'home');
 
-  const [settings, setSettings] = useLocalStorage('app_settings', {
-    shopName: "Mening Do'konim", showCostPrice: true, defaultPriceType: 'chakana', password: '', lowStockLimit: 10,
+  const { user, cloud, signOut } = useAuth();
+
+  const [settings, setSettings, rSettings] = useDoc('settings', 'app_settings', {
+    shopName: user?.displayName || "Mening Do'konim", showCostPrice: true, defaultPriceType: 'chakana',
+    password: '', lowStockLimit: 10, openingCash: 0,
   });
-  const [employees, setEmployees] = useLocalStorage('app_employees', [
-    { id: 1, name: 'Ali Valiyev', phone: '+998 90 123 45 67', salary: 4500000 },
-  ]);
-  const [products, setProducts] = useLocalStorage('app_products', [
-    { id: 1, name: 'Sement M-500', barcode: '4780012345678', stock: 45, costPrice: 75000, salePrice: 85000, hasOperations: true },
-    { id: 2, name: 'Profil pipe 40x40', barcode: '4780098765432', stock: 120, costPrice: 24000, salePrice: 28000, hasOperations: true },
-  ]);
-  const [customers, setCustomers] = useLocalStorage('app_customers', [
-    { id: 1, name: 'Anvar Toshmatov', phone: '+998 90 555 44 33', address: 'Chilonzor', balance: 150000, hasOperations: true },
-  ]);
-  const [suppliers, setSuppliers] = useLocalStorage('app_suppliers', [
-    { id: 1, name: 'Grand Qurilish MCHJ', phone: '+998 71 200 11 22', address: 'Sergeli', balance: 0, hasOperations: true },
-  ]);
-  const [expenseTypes, setExpenseTypes] = useLocalStorage('app_expense_types', [{ id: 1, name: "Ijara to'lovi" }]);
-  const [expenses, setExpenses] = useLocalStorage('app_expenses', [
-    { id: 'X-1001', date: '2026-11-10', basis: "Ijara to'lovi", amount: 1500000, comment: 'Noyabr oyi uchun' },
-  ]);
-  const [payments, setPayments] = useLocalStorage('app_payments', [
-    { id: 'T-1001', date: '2026-11-10', targetType: 'customer', targetId: 1, targetName: 'Anvar Toshmatov', action: 'in', amount: 200000 },
-  ]);
-  const [returnsList, setReturnsList] = useLocalStorage('app_returns', [
-    {
-      id: 'Q-1001', date: '2026-11-10', returnType: 'customer', targetId: 1, targetName: 'Anvar Toshmatov',
-      totalAmount: 85000, refundAmount: 85000,
-      items: [{ productId: 1, productName: 'Sement M-500', qty: 1, price: 85000 }],
+  const [employees, setEmployees, r1] = useList('employees', 'app_employees');
+  const [products, setProducts, r2] = useList('products', 'app_products');
+  const [customers, setCustomers, r3] = useList('customers', 'app_customers');
+  const [suppliers, setSuppliers, r4] = useList('suppliers', 'app_suppliers');
+  const [expenseTypes, setExpenseTypes, r5] = useList('expenseTypes', 'app_expense_types');
+  const [expenses, setExpenses, r6] = useList('expenses', 'app_expenses', 'desc');
+  const [payments, setPayments, r7] = useList('payments', 'app_payments', 'desc');
+  const [returnsList, setReturnsList, r8] = useList('returns', 'app_returns', 'desc');
+  const [sales, setSales, r9] = useList('sales', 'app_sales', 'desc');
+  const [invoices, setInvoices, r10] = useList('invoices', 'app_invoices', 'desc');
+  const ready = rSettings && r1 && r2 && r3 && r4 && r5 && r6 && r7 && r8 && r9 && r10;
+
+  // Zaxira nusxa uchun: barcha ma'lumotlar bir joyda
+  const setters = {
+    app_employees: setEmployees, app_products: setProducts, app_customers: setCustomers,
+    app_suppliers: setSuppliers, app_expense_types: setExpenseTypes, app_expenses: setExpenses,
+    app_payments: setPayments, app_returns: setReturnsList, app_sales: setSales, app_invoices: setInvoices,
+  };
+  const backup = {
+    data: {
+      app_settings: settings, app_employees: employees, app_products: products, app_customers: customers,
+      app_suppliers: suppliers, app_expense_types: expenseTypes, app_expenses: expenses,
+      app_payments: payments, app_returns: returnsList, app_sales: sales, app_invoices: invoices,
     },
-  ]);
-  const [sales, setSales] = useLocalStorage('app_sales', [
-    {
-      id: 'S-1001', date: '2026-11-10', customerId: 1, customerName: 'Anvar Toshmatov',
-      items: [{ productId: 1, name: 'Sement M-500', qty: 2, price: 85000, costPrice: 75000 }],
-      subTotal: 170000, discount: 0, totalAmount: 170000, cashAmount: 170000, cardAmount: 0, debt: 0,
+    restore: (data) => {
+      Object.entries(data).forEach(([k, v]) => {
+        if (k === 'app_settings') setSettings(v);
+        else if (setters[k] && Array.isArray(v)) setters[k](v);
+      });
     },
-  ]);
-  const [invoices, setInvoices] = useLocalStorage('app_invoices', [
-    {
-      id: 'K-1001', date: '2026-11-10', supplierName: 'Grand Qurilish MCHJ', totalAmount: 4350000, paidAmount: 2000000,
-      items: [
-        { id: 101, productId: 1, productName: 'Sement M-500', qty: 30, costPrice: 75000, priceChakana: 85000, priceOptom: 82000 },
-        { id: 102, productId: 2, productName: 'Profil pipe 40x40', qty: 75, costPrice: 28000, priceChakana: 32000, priceOptom: 30000 },
-      ],
-    },
-  ]);
+  };
+
+  const [isOnline, setIsOnline] = useState(navigator.onLine);
+  useEffect(() => {
+    const on = () => setIsOnline(true);
+    const off = () => setIsOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
+  }, []);
 
   useEffect(() => {
     window.scrollTo({ top: 0 });
@@ -121,10 +125,13 @@ export default function App() {
 
   const handleLogout = () => {
     setIsUserMenuOpen(false);
-    alert('Dasturdan chiqildi!');
+    if (cloud) signOut();
+    else alert("Bulut rejimi yoqilmagan: dastur faqat shu brauzerda ishlaydi.");
   };
 
   const shopName = settings.shopName || "Mening Do'konim";
+
+  if (!ready) return <Splash text="Ma'lumotlar yuklanmoqda..." />;
 
   const renderNav = () => (
     <nav className="flex-1 overflow-y-auto p-3 space-y-4">
@@ -186,14 +193,21 @@ export default function App() {
             {isUserMenuOpen && (
               <>
                 <div className="fixed inset-0 z-30" onClick={() => setIsUserMenuOpen(false)} />
-                <div className="absolute right-0 mt-2 w-52 bg-white border border-slate-200 rounded-xl shadow-xl py-1 z-40">
+                <div className="absolute right-0 mt-2 w-60 bg-white border border-slate-200 rounded-xl shadow-xl py-1 z-40">
+                  <div className="px-4 py-2 border-b border-slate-100">
+                    <div className="text-xs font-bold text-slate-800 truncate">{user?.email || 'Mahalliy rejim'}</div>
+                    <div className={`text-[11px] flex items-center gap-1 mt-0.5 ${cloud ? (isOnline ? 'text-emerald-600' : 'text-amber-600') : 'text-slate-400'}`}>
+                      {cloud ? (isOnline ? <Cloud className="w-3 h-3" /> : <CloudOff className="w-3 h-3" />) : <CloudOff className="w-3 h-3" />}
+                      {cloud ? (isOnline ? 'Bulutga saqlanmoqda' : "Oflayn — internet qaytganda yuboriladi") : 'Faqat shu brauzerda saqlanadi'}
+                    </div>
+                  </div>
                   <button onClick={() => go('sozlamalar')} className="w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-50 flex items-center gap-2 transition font-medium cursor-pointer">
                     <Settings className="w-4 h-4" />
                     Sozlamalar
                   </button>
                   <button onClick={handleLogout} className="w-full px-4 py-2 text-left text-sm text-red-600 hover:bg-red-50 flex items-center gap-2 transition font-medium cursor-pointer">
                     <LogOut className="w-4 h-4" />
-                    Dasturdan chiqish
+                    Hisobdan chiqish
                   </button>
                 </div>
               </>
@@ -215,6 +229,8 @@ export default function App() {
           {renderNav()}
         </aside>
 
+        <MigrationPrompt cloud={cloud} uid={user?.uid} empty={!products.length && !customers.length && !sales.length && !suppliers.length && !invoices.length && !expenses.length} backup={backup} />
+
         <main className="flex-1 p-4 max-w-5xl mx-auto w-full">
           {activeTab === 'home' && <Home settings={settings} sales={sales} payments={payments} expenses={expenses} returnsList={returnsList} invoices={invoices} products={products} customers={customers} suppliers={suppliers} goto={go} />}
           {activeTab === 'kirim' && <Kirim products={products} setProducts={setProducts} suppliers={suppliers} setSuppliers={setSuppliers} invoices={invoices} setInvoices={setInvoices} settings={settings} />}
@@ -227,7 +243,7 @@ export default function App() {
           {activeTab === 'mijozlar' && <Mijozlar customers={customers} setCustomers={setCustomers} settings={settings} />}
           {activeTab === 'taminotchilar' && <Taminotchilar suppliers={suppliers} setSuppliers={setSuppliers} settings={settings} />}
           {activeTab === 'xodimlar' && <Xodimlar employees={employees} setEmployees={setEmployees} settings={settings} />}
-          {activeTab === 'sozlamalar' && <Sozlamalar settings={settings} setSettings={setSettings} />}
+          {activeTab === 'sozlamalar' && <Sozlamalar settings={settings} setSettings={setSettings} backup={backup} />}
         </main>
 
         <footer className="lg:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 z-30 px-2 py-1 shadow-[0_-4px_16px_rgba(15,23,42,0.06)] print:hidden">
