@@ -13,7 +13,7 @@ export function KassaReport({ ctx, from, to }) {
   const all = useMemo(() => buildCashTransactions(ctx), [ctx]);
   const signed = (t) => (t.action === 'in' ? t.amount : -t.amount);
 
-  const opening = sum(all.filter((t) => from && t.date < from), signed);
+  const opening = (Number(ctx.settings?.openingCash) || 0) + sum(all.filter((t) => from && t.date < from), signed);
   const range = all.filter((t) => inRange(t.date, from, to));
   const totalIn = sum(range.filter((t) => t.action === 'in'), (t) => t.amount);
   const totalOut = sum(range.filter((t) => t.action === 'out'), (t) => t.amount);

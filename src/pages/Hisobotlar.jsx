@@ -68,7 +68,7 @@ export default function Hisobotlar(props) {
     const gross = rev - sum(ms, saleCost);
     const rets = returnsList.filter((r) => r.returnType === 'customer' && inRange(r.date, f, t));
     const net = gross - (sum(rets, (r) => r.totalAmount) - sum(rets, (r) => returnCost(r, products))) - sum(expenses.filter((e) => inRange(e.date, f, t)), (e) => e.amount);
-    const cash = sum(buildCashTransactions(ctx), (x) => (x.action === 'in' ? x.amount : -x.amount));
+    const cash = (Number(settings.openingCash) || 0) + sum(buildCashTransactions(ctx), (x) => (x.action === 'in' ? x.amount : -x.amount));
     return {
       savdo: `${fmtShort(rev)} · ${ms.length} ta`,
       foyda: `${fmtShort(net)} sof`,

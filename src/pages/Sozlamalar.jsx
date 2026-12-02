@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Settings, Shield, Store, Check, Download, Upload, PackageX, Database } from 'lucide-react';
+import { Settings, Shield, Store, Check, Download, Upload, PackageX, Database, Wallet } from 'lucide-react';
 import { todayStr } from '../utils';
 
 export default function Sozlamalar({ settings, setSettings }) {
@@ -7,6 +7,7 @@ export default function Sozlamalar({ settings, setSettings }) {
   const [showCostPrice, setShowCostPrice] = useState(settings.showCostPrice ?? true);
   const [defaultPriceType, setDefaultPriceType] = useState(settings.defaultPriceType || 'chakana');
   const [password, setPassword] = useState(settings.password || '');
+  const [openingCash, setOpeningCash] = useState(settings.openingCash ?? 0);
   const [lowStockLimit, setLowStockLimit] = useState(settings.lowStockLimit ?? 10);
   const [savedMsg, setSavedMsg] = useState(false);
 
@@ -18,6 +19,7 @@ export default function Sozlamalar({ settings, setSettings }) {
       showCostPrice,
       defaultPriceType,
       password,
+      openingCash: Number(openingCash) || 0,
       lowStockLimit: Math.max(0, Number(lowStockLimit) || 0)
     };
     setSettings(newSettings);
@@ -86,6 +88,22 @@ export default function Sozlamalar({ settings, setSettings }) {
               showCostPrice ? 'translate-x-6' : 'translate-x-0'
             }`} />
           </button>
+        </div>
+
+        {/* Boshlang'ich kassa */}
+        <div className="space-y-1.5 bg-slate-50/70 p-3.5 rounded-xl border border-slate-200/80">
+          <label className="text-[11px] font-bold text-slate-500 tracking-wider flex items-center gap-1.5 uppercase">
+            <Wallet className="w-4 h-4 text-blue-600" />
+            Boshlang'ich kassa qoldig'i (UZS)
+          </label>
+          <input
+            type="number"
+            placeholder="0"
+            value={openingCash}
+            onChange={(e) => setOpeningCash(e.target.value)}
+            className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-blue-500 font-bold text-slate-800"
+          />
+          <span className="text-[10px] text-slate-400 block">Dasturdan foydalanishni boshlagan paytda kassada bo'lgan pul. Kassa qoldig'i shundan hisoblanadi (xarajat birinchi bo'lsa qoldiq manfiy chiqmasligi uchun).</span>
         </div>
 
         {/* Kam qolgan tovar chegarasi */}

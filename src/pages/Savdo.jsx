@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { PageHeader, PrimaryButton, StatCard, Badge, Modal, EmptyState, PERIODS } from '../components/ui';
 import { usePasswordGate } from '../components/PasswordGate';
-import { fmt, money, niceDate, todayStr, nextDocId, inRange, sum, saleQty, saleProfit, groupBy } from '../utils';
+import { fmt, money, niceDate, todayStr, addDays, nextDocId, inRange, sum, saleQty, saleProfit, groupBy } from '../utils';
 
 /* ---------- Chek chop etish ---------- */
 function printReceipt(sale, shopName) {
@@ -65,6 +65,7 @@ export default function Savdo({ sales, setSales, products, setProducts, customer
   const [discount, setDiscount] = useState('');
   const [cashAmount, setCashAmount] = useState('');
   const [cardAmount, setCardAmount] = useState('');
+  const [dueDate, setDueDate] = useState('');
   const [toast, setToast] = useState(null);
   const toastTimer = useRef(null);
   const searchRef = useRef(null);
@@ -100,6 +101,7 @@ export default function Savdo({ sales, setSales, products, setProducts, customer
     setDiscount('');
     setCashAmount('');
     setCardAmount('');
+    setDueDate('');
     setProductSearch('');
     setMobileView('catalog');
   };
@@ -232,7 +234,17 @@ export default function Savdo({ sales, setSales, products, setProducts, customer
       balanceDelta.set(newSale.customerId, (balanceDelta.get(newSale.customerId) || 0) + debtAmount);
     }
     if (balanceDelta.size > 0) {
-      setCustomers(customers.map((c) => (balanceDelta.has(c.id) ? { ...c, balance: (c.balance || 0) + balanceDelta.get(c.id), hasOperations: true } : c)));
+      setCustomers(customers.map((c) => {
+        if (!balanceDelta.has(c.id)) return c;
+        const isThis = c.id === newSale.customerId && debtAmount > 0;
+        return {
+          ...c,
+          balance: (c.balance || 0) + balanceDelta.get(c.id),
+          hasOperations: true,
+          // nasiya berilgan sana va (ixtiyoriy) qaytarish muddati
+          ...(isThis ? { debtDate: newSale.date, dueDate: dueDate || c.dueDate || '' } : {}),
+        };
+      }));
     }
 
     setSales(editingSale ? sales.map((s) => (s.id === editingSale.id ? newSale : s)) : [newSale, ...sales]);
@@ -733,6 +745,22 @@ export default function Savdo({ sales, setSales, products, setProducts, customer
                         <input type="number" placeholder="0" value={cardAmount} onChange={(e) => setCardAmount(e.target.value)} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold focus:outline-none focus:border-blue-500" />
                       </div>
                     </div>
+                    {targetCustomer && debtAmount > 0 && (
+                      <div className="bg-rose-50 border border-rose-100 rounded-xl p-3 space-y-2">
+                        <label className="text-[11px] font-bold text-rose-700 flex items-center gap-1.5">
+                          <HandCoins className="w-3.5 h-3.5" />Nasiya: {fmt(debtAmount)} UZS — qaytarish sanasi
+                          <span className="font-normal text-rose-400">(ixtiyoriy)</span>
+                        </label>
+                        <input type="date" value={dueDate} min={todayStr()} onChange={(e) => setDueDate(e.target.value)} className="w-full px-3 py-2 bg-white border border-rose-200 rounded-xl text-xs focus:outline-none focus:border-rose-400" />
+                        <div className="flex gap-1.5 flex-wrap">
+                          {[7, 15, 30].map((d) => (
+                            <button key={d} onClick={() => setDueDate(addDays(todayStr(), d))} className="px-2.5 py-1 rounded-lg bg-white border border-rose-200 text-[11px] font-semibold text-rose-600 hover:bg-rose-100 cursor-pointer">{d} kun</button>
+                          ))}
+                          {dueDate && <button onClick={() => setDueDate('')} className="px-2.5 py-1 text-[11px] text-slate-500 cursor-pointer">Tozalash</button>}
+                        </div>
+                        {!dueDate && targetCustomer.dueDate && <p className="text-[10px] text-slate-500">Hozirgi muddat saqlanadi: {niceDate(targetCustomer.dueDate)}</p>}
+                      </div>
+                    )}
                     {targetCustomer && finalTotal > 0 && (
                       <button onClick={() => { setCashAmount(''); setCardAmount(''); }} className="w-full py-1.5 rounded-xl border border-dashed border-rose-300 text-rose-600 text-[11px] font-semibold hover:bg-rose-50 cursor-pointer flex items-center justify-center gap-1.5">
                         <HandCoins className="w-3.5 h-3.5" />Butunlay qarzga yozish

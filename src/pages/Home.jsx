@@ -1,33 +1,77 @@
-import React from 'react';
-import { Wallet, ArrowUpRight, ArrowDownLeft, AlertTriangle, ShoppingCart, PackagePlus, CreditCard, TrendingUp, ChevronRight, PackageX } from 'lucide-react';
-import { StatCard, Card, DailyBars, Badge } from '../components/ui';
+import React, { useState } from 'react';
+import { Wallet, AlertTriangle, ShoppingCart, PackagePlus, CreditCard, TrendingUp, PackageX, Phone, HandCoins, Search } from 'lucide-react';
+import { StatCard, Card, Badge, Segmented } from '../components/ui';
 import { buildCashTransactions } from '../reports/data';
-import { fmt, money, todayStr, addDays, sum, saleProfit, saleQty, niceDate } from '../utils';
+import { fmt, todayStr, sum, saleProfit, saleQty, niceDate, dueStatus } from '../utils';
 
-export default function Home({ settings, sales, payments, expenses, returnsList, invoices, products, customers, suppliers, goto }) {
+const TIME_FILTERS = [
+  { id: 'all', label: 'Hammasi' },
+  { id: 'overdue', label: "Muddati o'tgan" },
+  { id: 'today', label: 'Bugun' },
+  { id: 'week', label: '7 kun ichida' },
+  { id: 'month', label: '30 kun ichida' },
+  { id: 'none', label: 'Muddatsiz' },
+];
+
+const AMOUNT_PRESETS = [
+  { v: 0, label: 'Barcha summa' },
+  { v: 100000, label: '100 mingdan' },
+  { v: 500000, label: '500 mingdan' },
+  { v: 1000000, label: '1 mln dan' },
+  { v: 5000000, label: '5 mln dan' },
+];
+
+export default function Home({ settings, sales, payments, expenses, returnsList, invoices, products, customers, goto }) {
   const today = todayStr();
   const limit = Number(settings.lowStockLimit) || 10;
+
+  const [timeFilter, setTimeFilter] = useState('all');
+  const [minAmount, setMinAmount] = useState(0);
+  const [sortBy, setSortBy] = useState('amount');
+  const [q, setQ] = useState('');
 
   const todaySales = sales.filter((s) => s.date === today);
   const todayTotal = sum(todaySales, (s) => s.totalAmount);
   const todayProfit = sum(todaySales, saleProfit);
 
   const cashTx = buildCashTransactions({ sales, payments, expenses, returnsList, invoices });
-  const cashBalance = sum(cashTx, (t) => (t.action === 'in' ? t.amount : -t.amount));
+  const cashBalance = (Number(settings.openingCash) || 0) + sum(cashTx, (t) => (t.action === 'in' ? t.amount : -t.amount));
   const todayIn = sum(cashTx.filter((t) => t.date === today && t.action === 'in'), (t) => t.amount);
   const todayOut = sum(cashTx.filter((t) => t.date === today && t.action === 'out'), (t) => t.amount);
 
-  const receivable = sum(customers.filter((c) => c.balance > 0), (c) => c.balance);
-  const payable = sum(suppliers.filter((s) => s.balance > 0), (s) => s.balance);
-  const debtors = customers.filter((c) => c.balance > 0).sort((a, b) => b.balance - a.balance).slice(0, 3);
-
   const lowStock = products.filter((p) => p.stock <= limit).sort((a, b) => a.stock - b.stock);
-  const week = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6)).map((d) => ({
-    date: d,
-    value: sum(sales.filter((s) => s.date === d), (s) => s.totalAmount),
-  }));
-  const weekTotal = sum(week, (d) => d.value);
-  const recent = [...sales].sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id)).slice(0, 4);
+
+  /* ----- Qarzdorlar ----- */
+  const allDebtors = customers
+    .filter((c) => c.balance > 0)
+    .map((c) => ({ ...c, due: dueStatus(c.dueDate) }));
+  const totalDebt = sum(allDebtors, (c) => c.balance);
+
+  const timeMatch = (c) => {
+    const d = c.due.days;
+    switch (timeFilter) {
+      case 'overdue': return d !== null && d < 0;
+      case 'today': return d === 0;
+      case 'week': return d !== null && d >= 0 && d <= 7;
+      case 'month': return d !== null && d >= 0 && d <= 30;
+      case 'none': return d === null;
+      default: return true;
+    }
+  };
+
+  const debtors = allDebtors
+    .filter((c) => timeMatch(c) && c.balance >= minAmount)
+    .filter((c) => !q || c.name.toLowerCase().includes(q.toLowerCase()) || (c.phone || '').includes(q))
+    .sort((a, b) => {
+      if (sortBy === 'name') return a.name.localeCompare(b.name);
+      if (sortBy === 'due') {
+        const da = a.due.days ?? 99999;
+        const db = b.due.days ?? 99999;
+        return da - db || b.balance - a.balance;
+      }
+      return b.balance - a.balance;
+    });
+  const overdueCount = allDebtors.filter((c) => c.due.days !== null && c.due.days < 0).length;
 
   const hour = new Date().getHours();
   const greeting = hour < 5 ? 'Xayrli tun' : hour < 12 ? 'Xayrli tong' : hour < 18 ? 'Xayrli kun' : 'Xayrli kech';
@@ -64,78 +108,118 @@ export default function Home({ settings, sales, payments, expenses, returnsList,
         ))}
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className={`grid gap-3 ${settings.showCostPrice !== false ? 'grid-cols-2' : 'grid-cols-1'}`}>
         <StatCard label="Bugungi savdo" value={fmt(todayTotal)} suffix="UZS" icon={ShoppingCart} tone="green" hint={`${todaySales.length} ta savdo · ${fmt(sum(todaySales, saleQty))} dona`} />
         {settings.showCostPrice !== false && <StatCard label="Bugungi foyda" value={fmt(todayProfit)} suffix="UZS" icon={TrendingUp} tone="violet" hint="Yalpi foyda" />}
-        <StatCard label="Haqdorlik (mijozlar)" value={fmt(receivable)} suffix="UZS" icon={ArrowDownLeft} tone="green" hint="Biz olishimiz kerak" />
-        <StatCard label="Qarzdorlik (ta'minotchi)" value={fmt(payable)} suffix="UZS" icon={ArrowUpRight} tone="red" hint="Biz berishimiz kerak" />
       </div>
 
-      <Card title="Oxirgi 7 kunlik savdo" right={<span className="text-xs font-bold text-emerald-600">{money(weekTotal)}</span>}>
-        <DailyBars data={week} color="bg-blue-500" height={100} />
-      </Card>
-
-      <div className="grid lg:grid-cols-2 gap-4">
-        <Card
-          title="Tugab qolayotgan tovarlar"
-          right={<Badge tone={lowStock.length ? 'amber' : 'green'}>{lowStock.length} ta</Badge>}
-        >
-          {lowStock.length === 0 ? (
-            <p className="text-xs text-slate-400 text-center py-4">Hamma tovar yetarli ✓</p>
-          ) : (
-            <div className="space-y-2">
-              {lowStock.slice(0, 6).map((p) => (
-                <div key={p.id} className="flex justify-between items-center bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                  <span className="text-sm font-medium text-slate-700 flex items-center gap-1.5">
-                    {p.stock <= 0 ? <PackageX className="w-4 h-4 text-rose-500" /> : <AlertTriangle className="w-4 h-4 text-amber-500" />}
-                    {p.name}
-                  </span>
-                  <span className={`text-xs font-bold ${p.stock <= 0 ? 'text-rose-600' : 'text-amber-600'}`}>{p.stock <= 0 ? 'Tugagan' : `${p.stock} dona qoldi`}</span>
-                </div>
-              ))}
-              {lowStock.length > 6 && <button onClick={() => goto('ombor')} className="text-xs text-blue-600 font-semibold cursor-pointer">Yana {lowStock.length - 6} ta →</button>}
-            </div>
-          )}
-        </Card>
-
-        <Card title="Eng katta qarzdorlar" right={<button onClick={() => goto('mijozlar')} className="text-[11px] text-blue-600 font-semibold cursor-pointer">Hammasi</button>}>
-          {debtors.length === 0 ? (
-            <p className="text-xs text-slate-400 text-center py-4">Qarzdor mijoz yo'q ✓</p>
-          ) : (
-            <div className="space-y-2">
-              {debtors.map((c) => (
-                <div key={c.id} className="flex justify-between items-center bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                  <div className="min-w-0">
-                    <div className="text-sm font-medium text-slate-700 truncate">{c.name}</div>
-                    {c.phone && <div className="text-[10px] text-slate-400">{c.phone}</div>}
-                  </div>
-                  <span className="text-xs font-bold text-rose-600 shrink-0">{fmt(c.balance)} UZS</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
-      </div>
-
-      <Card title="Oxirgi savdolar" right={<button onClick={() => goto('savdo')} className="text-[11px] text-blue-600 font-semibold cursor-pointer">Hammasi</button>} padded={false}>
-        {recent.length === 0 ? (
-          <p className="text-xs text-slate-400 text-center py-6">Hali savdo yo'q</p>
+      {/* Tugab qolayotgan tovarlar */}
+      <Card
+        title="Tugab qolayotgan tovarlar"
+        right={<Badge tone={lowStock.length ? 'amber' : 'green'}>{lowStock.length} ta</Badge>}
+      >
+        {lowStock.length === 0 ? (
+          <p className="text-xs text-slate-400 text-center py-4">Hamma tovar yetarli ✓</p>
         ) : (
-          <div className="divide-y divide-slate-50">
-            {recent.map((s) => (
-              <button key={s.id} onClick={() => goto('savdo')} className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 transition cursor-pointer text-left">
-                <div className="min-w-0">
-                  <div className="text-sm font-semibold text-slate-800 truncate">{s.customerName || '1 martalik mijoz'}</div>
-                  <div className="text-[11px] text-slate-400">{s.id} · {niceDate(s.date)}</div>
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <span className="text-sm font-bold text-emerald-600">{fmt(s.totalAmount)}</span>
-                  <ChevronRight className="w-4 h-4 text-slate-300" />
-                </div>
-              </button>
+          <div className="space-y-2">
+            {lowStock.slice(0, 6).map((p) => (
+              <div key={p.id} className="flex justify-between items-center bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+                <span className="text-sm font-medium text-slate-700 flex items-center gap-1.5">
+                  {p.stock <= 0 ? <PackageX className="w-4 h-4 text-rose-500" /> : <AlertTriangle className="w-4 h-4 text-amber-500" />}
+                  {p.name}
+                </span>
+                <span className={`text-xs font-bold ${p.stock <= 0 ? 'text-rose-600' : 'text-amber-600'}`}>{p.stock <= 0 ? 'Tugagan' : `${p.stock} dona qoldi`}</span>
+              </div>
             ))}
+            {lowStock.length > 6 && <button onClick={() => goto('ombor')} className="text-xs text-blue-600 font-semibold cursor-pointer">Yana {lowStock.length - 6} ta →</button>}
           </div>
         )}
+      </Card>
+
+      {/* Qarzdorlar */}
+      <Card
+        title="Qarzdorlar"
+        right={<Badge tone={allDebtors.length ? 'red' : 'green'}>{allDebtors.length} ta</Badge>}
+        padded={false}
+      >
+        <div className="p-4 space-y-3">
+          <div className="grid grid-cols-2 gap-2">
+            <div className="bg-rose-50 border border-rose-100 rounded-xl p-2.5">
+              <div className="text-[10px] uppercase font-bold text-rose-400">Umumiy qarz</div>
+              <div className="text-base font-extrabold text-rose-600">{fmt(totalDebt)}</div>
+            </div>
+            <div className={`rounded-xl p-2.5 border ${overdueCount ? 'bg-amber-50 border-amber-100' : 'bg-slate-50 border-slate-100'}`}>
+              <div className={`text-[10px] uppercase font-bold ${overdueCount ? 'text-amber-500' : 'text-slate-400'}`}>Muddati o'tgan</div>
+              <div className={`text-base font-extrabold ${overdueCount ? 'text-amber-600' : 'text-slate-500'}`}>{overdueCount} ta</div>
+            </div>
+          </div>
+
+          <div className="relative">
+            <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
+            <input
+              type="text"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Ism yoki telefon..."
+              className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-blue-500"
+            />
+          </div>
+
+          <Segmented options={TIME_FILTERS} value={timeFilter} onChange={setTimeFilter} />
+
+          <div className="grid grid-cols-2 gap-2">
+            <select value={minAmount} onChange={(e) => setMinAmount(Number(e.target.value))} className="bg-slate-50 border border-slate-200 text-xs font-medium px-2 py-2 rounded-xl text-slate-600 cursor-pointer">
+              {AMOUNT_PRESETS.map((a) => <option key={a.v} value={a.v}>{a.label}</option>)}
+            </select>
+            <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="bg-slate-50 border border-slate-200 text-xs font-medium px-2 py-2 rounded-xl text-slate-600 cursor-pointer">
+              <option value="amount">Summa bo'yicha</option>
+              <option value="due">Muddat bo'yicha</option>
+              <option value="name">Ism bo'yicha</option>
+            </select>
+          </div>
+
+          <div className="flex items-center justify-between text-[11px] text-slate-500">
+            <span>Topildi: <b className="text-slate-700">{debtors.length} ta</b></span>
+            <span>Jami: <b className="text-rose-600">{fmt(sum(debtors, (c) => c.balance))} UZS</b></span>
+          </div>
+
+          {debtors.length === 0 ? (
+            <p className="text-xs text-slate-400 text-center py-6">{allDebtors.length === 0 ? "Qarzdor mijoz yo'q ✓" : "Filtr bo'yicha qarzdor topilmadi"}</p>
+          ) : (
+            <div className="space-y-2 max-h-[28rem] overflow-y-auto pr-0.5">
+              {debtors.map((c) => (
+                <div key={c.id} className="bg-slate-50 border border-slate-100 rounded-xl p-3 space-y-2">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-slate-800 truncate">{c.name}</div>
+                      {c.address && <div className="text-[11px] text-slate-400 truncate">{c.address}</div>}
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-sm font-extrabold text-rose-600">{fmt(c.balance)}</div>
+                      <div className="text-[10px] text-slate-400">UZS</div>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <Badge tone={c.due.tone}>{c.dueDate ? `${niceDate(c.dueDate)} · ${c.due.text}` : c.due.text}</Badge>
+                      {c.debtDate && <span className="text-[10px] text-slate-400">nasiya: {niceDate(c.debtDate)}</span>}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {c.phone && (
+                        <a href={`tel:${c.phone}`} className="inline-flex items-center gap-1 bg-blue-50 text-blue-600 hover:bg-blue-100 px-2 py-1 rounded-lg text-[11px] font-semibold">
+                          <Phone className="w-3 h-3" />Qo'ng'iroq
+                        </a>
+                      )}
+                      <button onClick={() => goto('tolov')} className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 px-2 py-1 rounded-lg text-[11px] font-semibold cursor-pointer">
+                        <HandCoins className="w-3 h-3" />To'lov
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </Card>
     </div>
   );

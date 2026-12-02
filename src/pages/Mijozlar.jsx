@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { StatCard, Segmented } from '../components/ui';
-import { fmt } from '../utils';
+import { StatCard, Segmented, Badge } from '../components/ui';
+import { fmt, todayStr, niceDate, dueStatus } from '../utils';
 import { HandCoins, Users as UsersIcon } from 'lucide-react';
 import { Users, Plus, Search, Phone, MapPin, Edit2, Trash2, X } from 'lucide-react';
 
@@ -8,15 +8,15 @@ export default function Mijozlar({ customers, setCustomers }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState(null);
-  const [formData, setFormData] = useState({ name: '', phone: '', address: '' });
+  const [formData, setFormData] = useState({ name: '', phone: '', address: '', debt: '', dueDate: '' });
 
   const handleOpenModal = (cust = null) => {
     if (cust) {
       setEditingCustomer(cust);
-      setFormData({ name: cust.name, phone: cust.phone || '', address: cust.address || '' });
+      setFormData({ name: cust.name, phone: cust.phone || '', address: cust.address || '', debt: cust.balance || '', dueDate: cust.dueDate || '' });
     } else {
       setEditingCustomer(null);
-      setFormData({ name: '', phone: '', address: '' });
+      setFormData({ name: '', phone: '', address: '', debt: '', dueDate: '' });
     }
     setIsModalOpen(true);
   };
@@ -25,20 +25,29 @@ export default function Mijozlar({ customers, setCustomers }) {
     e.preventDefault();
     if (!formData.name.trim()) return;
 
+    const debt = Number(formData.debt) || 0;
     if (editingCustomer) {
-      setCustomers(customers.map(c => 
-        c.id === editingCustomer.id 
-          ? { ...c, name: formData.name, phone: formData.phone, address: formData.address }
-          : c
-      ));
+      setCustomers(customers.map(c => {
+        if (c.id !== editingCustomer.id) return c;
+        const increased = debt > (c.balance || 0) && debt > 0;
+        return {
+          ...c, name: formData.name, phone: formData.phone, address: formData.address,
+          balance: debt,
+          debtDate: increased ? todayStr() : c.debtDate,
+          dueDate: debt > 0 ? formData.dueDate : '',
+          hasOperations: c.hasOperations || debt !== 0
+        };
+      }));
     } else {
       const newCust = {
         id: Date.now(),
         name: formData.name,
         phone: formData.phone,
         address: formData.address,
-        balance: 0,
-        hasOperations: false
+        balance: debt,
+        debtDate: debt > 0 ? todayStr() : '',
+        dueDate: debt > 0 ? formData.dueDate : '',
+        hasOperations: debt !== 0
       };
       setCustomers([...customers, newCust]);
     }
@@ -126,6 +135,11 @@ export default function Mijozlar({ customers, setCustomers }) {
                     <span className={`text-xs font-semibold ${cust.balance > 0 ? 'text-rose-600' : cust.balance < 0 ? 'text-emerald-600' : 'text-slate-500'}`}>
                       Qarzi: {cust.balance ? `${Number(cust.balance).toLocaleString()} UZS` : "0 UZS"}
                     </span>
+
+                    {cust.balance > 0 && (() => {
+                      const st = dueStatus(cust.dueDate);
+                      return <Badge tone={st.tone}>{cust.dueDate ? `Muddat: ${niceDate(cust.dueDate)} · ${st.text}` : st.text}</Badge>;
+                    })()}
 
                     {cust.address && (
                       <span className="text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded-md flex items-center gap-1">
@@ -218,6 +232,30 @@ export default function Mijozlar({ customers, setCustomers }) {
                   onChange={(e) => setFormData({...formData, address: e.target.value})}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-blue-500"
                 />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 bg-rose-50/50 border border-rose-100 rounded-xl p-3">
+                <div>
+                  <label className="text-xs font-semibold text-slate-600 block mb-1">{editingCustomer ? 'Joriy qarz (UZS)' : 'Boshlang\'ich qarz (UZS)'}</label>
+                  <input
+                    type="number"
+                    placeholder="0"
+                    value={formData.debt}
+                    onChange={(e) => setFormData({...formData, debt: e.target.value})}
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm font-bold text-rose-600 focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-600 block mb-1">To'lash muddati</label>
+                  <input
+                    type="date"
+                    value={formData.dueDate}
+                    disabled={!(Number(formData.debt) > 0)}
+                    onChange={(e) => setFormData({...formData, dueDate: e.target.value})}
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-blue-500 disabled:opacity-50"
+                  />
+                </div>
+                <p className="col-span-2 text-[10px] text-slate-400">Qarz summasi va muddatini shu yerda belgilash mumkin. Muddat Bosh sahifadagi qarzdorlar ro'yxatida ko'rinadi.</p>
               </div>
 
               <div className="pt-2 flex justify-end gap-2">

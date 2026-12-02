@@ -60,6 +60,20 @@ export const shortDate = (s) => {
   return `${Number(d)} ${MONTHS[Number(m) - 1] || ''}`;
 };
 
+/** Bugundan necha kun keyin (manfiy bo'lsa — o'tib ketgan) */
+export const daysUntil = (dateStr) =>
+  Math.round((new Date(`${dateStr}T00:00:00`) - new Date(`${todayStr()}T00:00:00`)) / 86400000);
+
+/** To'lash muddati holati: { text, tone } */
+export const dueStatus = (dueDate) => {
+  if (!dueDate) return { text: 'Muddatsiz', tone: 'slate', days: null };
+  const d = daysUntil(dueDate);
+  if (d < 0) return { text: `${-d} kun o'tgan`, tone: 'red', days: d };
+  if (d === 0) return { text: 'Bugun to\'lashi kerak', tone: 'amber', days: d };
+  if (d <= 3) return { text: `${d} kundan keyin`, tone: 'amber', days: d };
+  return { text: `${d} kundan keyin`, tone: 'green', days: d };
+};
+
 export const inRange = (date, from, to) => (!from || date >= from) && (!to || date <= to);
 
 /** Sana oralig'idagi barcha kunlar ro'yxati (grafik uchun, ko'pi bilan 62 kun) */
